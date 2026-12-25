@@ -1,6 +1,6 @@
 # ⚡ CoreVariant: AI Clinical Interpretation Engine
 
-CoreVariant is a containerized Bioinformatics application that bridges raw genomic data (VCF) with live global databases and Large Language Models (LLMs) to synthesize automated, ACMG-style clinical interpretation dossiers. 
+CoreVariant is a containerized Bioinformatics application that bridges raw genomic data (VCF) with live global databases and Large Language Models (LLMs) to produce variant evidence reports. 
 
 Built to accelerate genomic triage, CoreVariant dynamically fetches live consensus data and utilizes **gpt-oss-120b** via Retrieval-Augmented Generation (RAG) to generate structured clinical insights, complete with professional PDF export functionality.
 
@@ -15,8 +15,8 @@ Built to accelerate genomic triage, CoreVariant dynamically fetches live consens
 ## 🚀 Key Features
 - **Stateless Architecture:** Protects PHI by operating entirely in-memory with zero persistent database storage.
 - **Dynamic API Fetching:** Eliminates the need for massive local databases by pinging MyVariant.info in real-time using HGVS coordinates.
-- **Deep Clinical Profiling:** The LLM engine is rigorously prompted to extract ACMG evidence codes (PVS1, PS1, etc.), molecular mechanisms, and actionable therapeutic insights.
-- **Batch Processing Pipeline:** Automatically loops through entire VCF files to triage and summarize variant pathogenicity, exporting results to CSV.
+- **Evidence-grounded reports:** Reports list ClinVar germline and somatic classifications, gnomAD frequency and in-silico scores exactly as fetched; the LLM only summarises those fields.
+- **Batch Processing Pipeline:** Automatically loops through entire VCF files to look up and summarise each variant, exporting results to CSV.
 - **PDF Dossier Export:** Generates highly formatted, executive-ready PDF reports for individual variants.
 
 ## 🛠️ Local Installation & Usage (Docker)

@@ -6,7 +6,7 @@ import pandas as pd
 import time
 from src.vcf_parser import detect_build, parse_uploaded_vcf
 from src.api_fetcher import fetch_variant
-from src.llm_generator import ReportError, generate_acmg_report
+from src.llm_generator import ReportError, build_report, format_facts
 from src.pdf_exporter import generate_pdf_bytes
 
 # --- 1. PAGE & THEME CONFIGURATION ---
@@ -128,7 +128,7 @@ def request_report(variant_id, retrieved_data):
     if st.session_state["report_requests"] >= MAX_REPORTS_PER_SESSION:
         raise ReportError(f"Session limit of {MAX_REPORTS_PER_SESSION} report requests reached.")
     st.session_state["report_requests"] += 1
-    return generate_acmg_report(variant_id, retrieved_data, SERVER_KEY or st.session_state["groq_api_key"])
+    return build_report(variant_id, retrieved_data, SERVER_KEY or st.session_state["groq_api_key"])
 
 # --- 3. SIDEBAR AUTH & CONFIGURATION ---
 with st.sidebar:
@@ -191,17 +191,6 @@ def lookup(row):
     return fetch_variant(row["CHROM"], row["POS"], row["REF"], row["ALT"], assembly)
 
 
-def show_evidence(data):
-    st.markdown(f"**ClinVar classification:** {data['classification'] or 'not available'}")
-    st.markdown(f"**Review status:** {data['review_status'] or 'not available'}")
-    if data["message"]:
-        st.info(data["message"])
-    if data["conflict"]:
-        st.warning("ClinVar submissions disagree. Check each one below.")
-    if data["submissions"]:
-        st.dataframe(pd.DataFrame(data["submissions"]).fillna("not available"), use_container_width=True)
-
-
 if uploaded_vcf is not None:
     df_variants = parse_uploaded_vcf(uploaded_vcf)
     
@@ -229,22 +218,28 @@ if uploaded_vcf is not None:
                         data = lookup(df_variants[df_variants["LABEL"] == selected_variant].iloc[0])
                         llm_report = None
                         if data["status"] == "found":
-                            show_evidence(data)
+                            if data["message"]:
+                                st.info(data["message"])
+                            if data["conflict"]:
+                                st.warning("ClinVar submissions disagree. Check each one below.")
                             try:
                                 llm_report = request_report(selected_variant, data)
                             except ReportError as e:
                                 st.error(str(e))
+                            st.subheader("📄 Variant Evidence Report")
+                            with st.container(border=True):
+                                st.markdown(llm_report or format_facts(selected_variant, data))
+                            if data["submissions"]:
+                                st.dataframe(
+                                    pd.DataFrame(data["submissions"]).fillna("not available"),
+                                    use_container_width=True,
+                                )
                         elif data["status"] == "lookup_failed":
                             st.error(data["message"])
                         else:
                             st.warning(data["message"])
 
                         if llm_report:
-                            st.markdown("---")
-                            st.subheader("📄 Clinical Interpretation Dossier")
-                            with st.container(border=True):
-                                st.markdown(llm_report)
-                                
                             gene = data["gene"] or "not available"
                             pdf_bytes = generate_pdf_bytes(
                                 llm_report, selected_variant, gene, data["classification"] or "not available"
@@ -289,9 +284,11 @@ if uploaded_vcf is not None:
                             "Variant": row["LABEL"],
                             "Status": data["status"].replace("_", " "),
                             "Gene": data["gene"] or "not available",
-                            "Classification": data["classification"] or "not available",
+                            "Germline classification": data["classification"] or "not available",
                             "Review status": data["review_status"] or "not available",
-                            "ACMG Summary": summary
+                            "Somatic clinical impact": data.get("somatic_impact") or "not available",
+                            "Oncogenicity": data.get("oncogenicity") or "not available",
+                            "Summary": summary
                         })
                         progress_bar.progress((i + 1) / total_variants)
                         

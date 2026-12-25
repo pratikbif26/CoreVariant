@@ -114,3 +114,19 @@ def test_unsupported_allele_makes_no_request(monkeypatch):
     monkeypatch.setattr(requests, "post", forbidden)
     monkeypatch.setattr(requests, "get", forbidden)
     assert fetch_variant("1", 100, "A", "<DEL>", "hg19")["status"] == "unsupported"
+
+
+@pytest.mark.parametrize("name, germline", [
+    ("braf_hg19", "Conflicting classifications of pathogenicity"),
+    ("kras_g12d", "Pathogenic/Likely pathogenic"),
+])
+def test_somatic_is_separate_from_germline(replay, name, germline):
+    result = replay(name)
+    assert result["classification"] == germline
+    assert result["somatic_impact"] == "Tier I - Strong"
+    assert result["oncogenicity"] == "Oncogenic"
+
+
+def test_record_without_somatic_entry_says_none(replay):
+    result = replay("brca2_delins")
+    assert result["somatic_impact"] is None and result["oncogenicity"] is None

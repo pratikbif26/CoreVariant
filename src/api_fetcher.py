@@ -67,7 +67,8 @@ def fetch_variant(chrom, pos, ref, alt, assembly):
     if assembly not in BUILDS:
         raise ValueError(f"assembly must be hg19 or hg38, not {assembly!r}")
     result = dict.fromkeys(
-        ["hgvs", "gene", "classification", "review_status", "explanation", "variation_id", "accession", *FIELDS]
+        ["hgvs", "gene", "classification", "review_status", "explanation", "variation_id", "accession",
+         "somatic_impact", "somatic_impact_review_status", "oncogenicity", "oncogenicity_review_status", *FIELDS]
     )
     result.update(assembly=assembly, conflict=False, submissions=[], myvariant_status=None, message="")
     try:

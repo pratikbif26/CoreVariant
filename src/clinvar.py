@@ -84,6 +84,8 @@ def _side(call):
 
 def _parse(record):
     germline = "ClassifiedRecord/Classifications/GermlineClassification/"
+    impact = "ClassifiedRecord/Classifications/SomaticClinicalImpact/"
+    oncogenicity = "ClassifiedRecord/Classifications/OncogenicityClassification/"
     submissions = []
     for assertion in record.findall("ClassifiedRecord/ClinicalAssertionList/ClinicalAssertion"):
         accession = assertion.find("ClinVarAccession")
@@ -103,6 +105,10 @@ def _parse(record):
         "classification": classification,
         "review_status": record.findtext(germline + "ReviewStatus"),
         "explanation": record.findtext(germline + "Explanation"),
+        "somatic_impact": record.findtext(impact + "Description"),
+        "somatic_impact_review_status": record.findtext(impact + "ReviewStatus"),
+        "oncogenicity": record.findtext(oncogenicity + "Description"),
+        "oncogenicity_review_status": record.findtext(oncogenicity + "ReviewStatus"),
         "conflict": "conflicting" in (classification or "").lower() or {"pathogenic", "other"} <= sides,
         "submissions": submissions,
     }

@@ -22,7 +22,7 @@ def calls(monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.setattr(streamlit, "file_uploader", lambda *a, **k: io.BytesIO(VCF.encode()))
     monkeypatch.setattr(api_fetcher, "fetch_variant", lambda *a: HIT)
-    monkeypatch.setattr(llm_generator, "generate_acmg_report", lambda v, d, key: made.append(key) or "report")
+    monkeypatch.setattr(llm_generator, "build_report", lambda v, d, key: made.append(key) or "report")
     return made
 
 
@@ -59,7 +59,7 @@ def test_llm_error_is_an_error_without_pdf(calls, monkeypatch):
     def fail(*a):
         raise llm_generator.ReportError("boom")
 
-    monkeypatch.setattr(llm_generator, "generate_acmg_report", fail)
+    monkeypatch.setattr(llm_generator, "build_report", fail)
     at = run_app({"GROQ_API_KEY": "k"})
     at.button(key="btn_single").click().run()
     assert any("boom" in e.value for e in at.error)
@@ -81,7 +81,7 @@ def test_session_limit_applies_inside_a_batch(calls):
     at.session_state["report_requests"] = 19
     at.button(key="btn_batch").click().run()
     assert len(calls) == 1
-    summaries = at.dataframe[-1].value["ACMG Summary"].tolist()
+    summaries = at.dataframe[-1].value["Summary"].tolist()
     assert summaries[0] == "report"
     assert all(s.startswith("not available") for s in summaries[1:])
 
@@ -97,7 +97,7 @@ def test_only_found_variants_reach_the_llm(calls, monkeypatch, status):
     at.button(key="btn_batch").click().run()
     table = at.dataframe[-1].value
     assert table["Status"].tolist() == [status.replace("_", " ")] * 3
-    assert table["Classification"].tolist() == ["not available"] * 3
+    assert table["Germline classification"].tolist() == ["not available"] * 3
     assert calls == []
 
 
@@ -125,3 +125,17 @@ def test_pdf_header_survives_non_latin_ids():
     from src.pdf_exporter import generate_pdf_bytes
 
     assert generate_pdf_bytes("text", "rs\u03b2", "G", "Pathogenic").startswith(b"%PDF")
+
+
+def test_somatic_is_shown_and_facts_survive_an_llm_error(calls, monkeypatch):
+    def fail(*a):
+        raise llm_generator.ReportError("boom")
+
+    monkeypatch.setattr(llm_generator, "build_report", fail)
+    monkeypatch.setattr(api_fetcher, "fetch_variant", lambda *a: {**HIT, "somatic_impact": "Tier I - Strong"})
+    at = run_app({"GROQ_API_KEY": "k"})
+    at.button(key="btn_single").click().run()
+    assert any("Tier I - Strong" in m.value for m in at.markdown)
+    assert not at.get("download_button")
+    at.button(key="btn_batch").click().run()
+    assert at.dataframe[-1].value["Somatic clinical impact"].tolist() == ["Tier I - Strong"] * 3
