@@ -27,7 +27,7 @@ A person uploads a VCF or loads the sample, picks the genome build (and the samp
 
 ## Capabilities and Constraints
 
-- The screen is the HTML page in `web/`, served by the FastAPI app. Its requirements are in `REDESIGN_CHECKLIST.md`.
+- The screen is the HTML page in `web/`, served by the FastAPI app.
 - API: `GET /sample`, `POST /parse`, `POST /interpret`, `POST /export/csv`, `GET /health`.
 - Files: at most 1 MB and 20 variants, rejected whole, never cut. hg19 (GRCh37) or hg38 (GRCh38).
 - Lookups take several seconds per variant. AI reports: 20 per Groq key per hour. Facts need no key.

@@ -88,15 +88,43 @@ def test_report_limit_is_kept_by_the_server(lookup):
     assert "limit" in body["error"] and "minutes" in body["error"]
 
 
-def test_report_limit_is_per_key_and_expires(lookup, monkeypatch):
+def ask(address=None, key=KEY, **headers):
+    if address:
+        headers["CF-Connecting-IP"] = address
+    return client.post("/interpret", json=BODY, headers={**key, **headers}).json()
+
+
+def test_report_limit_is_per_visitor_and_expires(lookup, monkeypatch):
     now = [1000.0]
     monkeypatch.setattr(api.main, "clock", lambda: now[0])
+    monkeypatch.setenv("RENDER", "true")
     for _ in range(20):
-        client.post("/interpret", json=BODY, headers=KEY)
-    other = client.post("/interpret", json=BODY, headers={"X-Groq-Api-Key": "another"}).json()
-    assert other["report"] == "the report"
+        ask("1.1.1.1")
+    assert ask("1.1.1.1", key={"X-Groq-Api-Key": "another"})["report"] is None  # a new key is no way round
+    assert ask("2.2.2.2")["report"] == "the report"
     now[0] += 3601
-    assert client.post("/interpret", json=BODY, headers=KEY).json()["report"] == "the report"
+    assert ask("1.1.1.1")["report"] == "the report"
+
+
+@pytest.mark.parametrize("on_render", [False, True])
+def test_a_made_up_forwarded_address_is_not_believed(lookup, monkeypatch, on_render):
+    monkeypatch.setenv("RENDER", "true" if on_render else "")
+    for n in range(21):
+        # Off Render even CF-Connecting-IP is just something the visitor typed.
+        last = ask(None if on_render else f"9.9.9.{n}", **{"X-Forwarded-For": f"8.8.8.{n}"})
+    assert last["report"] is None
+
+
+def test_the_whole_site_has_a_daily_total(lookup, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(api.main, "clock", lambda: now[0])
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setenv("DAILY_REPORT_LIMIT", "3")
+    assert [ask(f"1.1.1.{n}")["reports_left"] for n in range(3)] == [2, 1, 0]
+    body = ask("2.2.2.2")
+    assert body["report"] is None and body["facts"] and "daily limit" in body["error"]
+    now[0] += 86401
+    assert ask("2.2.2.2")["report"] == "the report"
 
 
 def test_lookups_without_a_report_do_not_use_up_the_limit(lookup):

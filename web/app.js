@@ -455,7 +455,7 @@ function summaryBox(item) {
     });
     box.append(button);
   }
-  if (left !== null && left !== undefined && left <= 5) box.append(el("p", {}, `${left} AI summaries left this hour.`));
+  if (left !== null && left !== undefined && left <= 5) box.append(el("p", {}, `${left} AI summaries left for now.`));
   return box;
 }
 

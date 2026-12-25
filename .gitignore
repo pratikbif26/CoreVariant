@@ -40,4 +40,9 @@ Thumbs.db
 
 .env
 
-.env
+# Working notes and installed AI-tool skills
+PLAN.md*
+REDESIGN_CHECKLIST.md
+.claude/
+.impeccable/
+skills-lock.json

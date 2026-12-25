@@ -1,5 +1,4 @@
 """HTTP API around the variant lookup and the report."""
-import hashlib
 import math
 import os
 import threading
@@ -20,30 +19,59 @@ from src.vcf_parser import MAX_BYTES, SAMPLE_VCF, VcfError, parse_vcf
 
 app = FastAPI(title="CoreVariant (research use only)")
 
-REPORT_LIMIT = 20  # AI reports per Groq key in any one hour
+REPORT_LIMIT = 20  # AI reports per visitor in any one hour
 REPORT_WINDOW = 3600
-# shortcut: held in memory, so a restart clears it and several API processes would each count alone.
-report_times: dict[str, list[float]] = {}
+DAY = 86400
+# shortcut: held in memory, so a restart clears both counts and several API processes would each count alone.
+report_times: dict[str, list[float]] = {}  # by visitor
+day_times: list[float] = []  # the whole site, last 24 hours
 _report_lock = threading.Lock()
 clock = time.monotonic
 
 
-def minutes_until_allowed(api_key):
-    """Takes one report slot and returns None, or says how long until one is free."""
-    owner = hashlib.sha256(api_key.encode()).hexdigest()
+def daily_limit():
+    return int(os.getenv("DAILY_REPORT_LIMIT", "100"))
+
+
+def visitor_address(request):
+    """Who is asking. Render sits behind Cloudflare, which writes CF-Connecting-IP itself; the first
+    X-Forwarded-For entry can be typed in by the visitor. Elsewhere no header is believed."""
+    if os.getenv("RENDER"):  # set by Render
+        address = request.headers.get("cf-connecting-ip")
+        if address:
+            return address
+    return request.client.host if request.client else "unknown"
+
+
+def _recent(times, now, window):
+    return [t for t in times if now - t < window]
+
+
+def take_report_slot(visitor):
+    """Takes one AI report and returns None, or says which limit is reached and for how long."""
     with _report_lock:
         now = clock()
-        used = [t for t in report_times.get(owner, []) if now - t < REPORT_WINDOW]
-        report_times[owner] = used
+        day_times[:] = _recent(day_times, now, DAY)
+        if len(report_times) > 1000:  # forget visitors whose hour is over
+            for name in [n for n, times in report_times.items() if not _recent(times, now, REPORT_WINDOW)]:
+                del report_times[name]
+        used = report_times[visitor] = _recent(report_times.get(visitor, []), now, REPORT_WINDOW)
+        if len(day_times) >= daily_limit():
+            oldest = day_times[0] if day_times else now
+            return (f"This site's daily limit of AI reports is used up. "
+                    f"Try again in {math.ceil((oldest + DAY - now) / 3600)} hours.")
         if len(used) >= REPORT_LIMIT:
-            return math.ceil((used[0] + REPORT_WINDOW - now) / 60)
+            return (f"AI report limit reached ({REPORT_LIMIT} per hour). "
+                    f"Try again in {math.ceil((used[0] + REPORT_WINDOW - now) / 60)} minutes.")
         used.append(now)
+        day_times.append(now)
     return None
 
 
-def reports_left(api_key):
-    used = report_times.get(hashlib.sha256(api_key.encode()).hexdigest(), [])
-    return max(0, REPORT_LIMIT - sum(clock() - t < REPORT_WINDOW for t in used))
+def reports_left(visitor):
+    now = clock()
+    mine = REPORT_LIMIT - len(_recent(report_times.get(visitor, []), now, REPORT_WINDOW))
+    return max(0, min(mine, daily_limit() - len(_recent(day_times, now, DAY))))
 
 
 CACHE_SECONDS = 3600
@@ -99,7 +127,7 @@ def health():
 
 
 @app.post("/interpret")
-def interpret(request: InterpretRequest, x_groq_api_key: str | None = Header(None)) -> InterpretResponse:
+def interpret(request: InterpretRequest, http: Request, x_groq_api_key: str | None = Header(None)) -> InterpretResponse:
     evidence = cached_lookup(request.chrom, request.pos, request.ref, request.alt, request.assembly)
     response = InterpretResponse(evidence=evidence)
     if evidence["status"] != "found":
@@ -107,13 +135,13 @@ def interpret(request: InterpretRequest, x_groq_api_key: str | None = Header(Non
     response.facts = format_facts(request.variant_id, evidence)
     key = x_groq_api_key or server_key()
     if request.summary and key:
-        wait = minutes_until_allowed(key)
-        if wait:
-            response.error = (f"AI report limit reached ({REPORT_LIMIT} per hour). "
-                              f"Try again in {wait} minutes. The database facts are still shown.")
+        visitor = visitor_address(http)
+        full = take_report_slot(visitor)
+        if full:
+            response.error = f"{full} The database facts are still shown."
             response.reports_left = 0
             return response
-        response.reports_left = reports_left(key)
+        response.reports_left = reports_left(visitor)
         try:
             response.report = build_report(request.variant_id, evidence, key)
         except SummaryWithheld as e:

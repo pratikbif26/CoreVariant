@@ -4,16 +4,16 @@ Upload a VCF and see what public databases say about each variant.
 
 > **Research use only.** Not for diagnosis, treatment or any clinical decision.
 
-<!-- Screenshot: save it as docs/screenshot.png, then replace the line below with
-![CoreVariant showing a variant evidence report](docs/screenshot.png) -->
-_Screenshot coming soon._
+**Live demo:** _link coming soon_
+
+![CoreVariant results for the sample data: chromosomes, the evidence for one variant and the variant list](docs/screenshot.png)
 
 ## What it does
 
 - Looks up each variant in **ClinVar** and shows the germline classification, review status and every submission, with a warning when submissions disagree.
 - Shows ClinVar's **somatic** (tumour) clinical impact and oncogenicity separately from germline.
 - Adds **gnomAD** allele frequency and in-silico scores (CADD, REVEL, SIFT, PolyPhen-2) from MyVariant.info. A missing value reads `not available`.
-- Adds the gene's full name and summary (NCBI Gene), the protein change and consequence, and the conditions named in ClinVar submissions. Frequencies, score codes and review status are put into words by code (`src/plain.py`), each with its source.
+- Adds the gene's full name and summary (NCBI Gene), the protein change and consequence, and the conditions named in ClinVar submissions. Frequencies, score codes and review status are put into words by code (`src/plain.py`), each naming its source.
 - On request, asks an LLM (Groq, `openai/gpt-oss-120b` by default) to explain those fields in plain English. The text is checked in code: a number or classification that is not in the data, advice, or a reason for disagreement gets one retry, then no summary is shown. **The check cannot catch every unsupported statement**, so read the summary against the facts above it. The classification always comes from ClinVar, never from the model.
 - If the file has genotypes, skips variants the chosen sample does not carry and says how many. Unreported genotypes show as "genotype unknown".
 - Has sample data built in, so you can try it without a file. Database facts need no Groq key.
@@ -27,6 +27,13 @@ In a test of 28 variants chosen before running it, **28 of 28** gave the expecte
 
 This is **lookup accuracy**, not clinical or diagnostic accuracy. It shows the app finds the right ClinVar record, not that the record is right.
 
+## Tech stack
+
+- **Server:** Python 3.12, FastAPI, Uvicorn, requests, fpdf2 (PDF), Groq client
+- **Page:** plain HTML, CSS and JavaScript with no build step; Three.js for the 3D scene (kept in the repo, no CDN)
+- **Tests:** pytest, with Playwright for the page; run by GitHub Actions
+- **Run:** one Docker image; `render.yaml` for Render
+
 ## How it works
 
 ```
@@ -37,7 +44,7 @@ VCF -> web page (web/) -> FastAPI (api/main.py) -> NCBI ClinVar      classificat
 
 ## Run it
 
-Get a [Groq API key](https://console.groq.com/keys). Set the `GROQ_API_KEY` environment variable (with Docker, a line in a `.env` file also works), or, if none is set, type a key on the page. A key set on the server is used by everyone who can open the page.
+Get a [Groq API key](https://console.groq.com/keys). Set the `GROQ_API_KEY` environment variable (with Docker, a line in a `.env` file also works), or, if none is set, type a key on the page. A key set on the server is used by everyone who can open the page, within the limits below.
 
 **With Docker**
 
@@ -58,9 +65,11 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 
 Run the tests with `.venv/bin/pytest`. They use saved responses and need no network or key. The screen tests need a browser once: `.venv/bin/playwright install chromium`.
 
+**On Render** (free plan): create a Blueprint from this repository (`render.yaml`) and enter `GROQ_API_KEY` when asked. `DAILY_REPORT_LIMIT` (default 100) caps AI summaries for the whole site.
+
 ## Your data
 
-Each variant's position and alleles are sent to **NCBI** and **MyVariant.info**. The fetched fields, plus the variant's ID from your VCF, are sent to **Groq**. The app does not save uploads to disk. Do not upload identifiable patient data.
+Each variant's position and alleles are sent to **NCBI** and **MyVariant.info**. The fetched fields, plus the variant's ID from your VCF, are sent to **Groq**. The app does not save uploads to disk. If you use a hosted copy, your file is sent to that server. Do not upload identifiable patient data.
 
 ## Limits
 
@@ -70,8 +79,12 @@ Each variant's position and alleles are sent to **NCBI** and **MyVariant.info**.
 - Only DNA sequence changes are supported, not symbolic alleles such as `<DEL>`.
 - The app applies no ACMG/AMP criteria.
 - Files are limited to 1 MB and 20 variants. Larger files are rejected whole, never cut.
-- A lookup takes several seconds. The API allows 20 AI reports per Groq key per hour; restarting it resets the count.
-- The app has no login. Run it on your own machine.
+- A lookup takes several seconds.
+- AI summaries are limited to 20 per visitor per hour and 100 per day for the whole site. The database facts are still shown after a limit. The counts are held in memory, so they reset when the server restarts, which includes a free Render service waking from sleep.
+- The app has no login.
+- The source named for each plain-English definition has not all been checked against that source's page.
+- Tested in Chromium on a desktop, including a phone-sized window. Not tested on a real phone, Safari or Firefox.
+- The AI summary has no measured accuracy; only the lookup does.
 
 ## Credits
 - 3D model: nucleosome structure [PDB 1KX5](https://www.rcsb.org/structure/1KX5) (Davey et al., 2002), turned into a mesh by `scripts/build_nucleosome.py`. The highlighted base pair is an illustration, not a real variant.

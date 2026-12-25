@@ -7,6 +7,7 @@ def fresh_report_limit():
     import api.main
 
     getattr(api.main, "report_times", {}).clear()
+    getattr(api.main, "day_times", []).clear()
 
 
 @pytest.fixture(autouse=True)

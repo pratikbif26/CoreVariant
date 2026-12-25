@@ -19,6 +19,7 @@ COPY . .
 
 EXPOSE 8000
 
-HEALTHCHECK CMD curl --fail http://localhost:8000/health || exit 1
+HEALTHCHECK CMD curl --fail http://localhost:${PORT:-8000}/health || exit 1
 
-CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# A shell, so that PORT (set by Render and others) is read; exec keeps uvicorn as the main process.
+CMD ["sh", "-c", "exec uvicorn api.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
