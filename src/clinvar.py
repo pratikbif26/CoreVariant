@@ -45,16 +45,19 @@ def _post(tool, **data):
             _last_request = time.monotonic()
         try:
             response = requests.post(f"{EUTILS}/{tool}.fcgi", data={"db": "clinvar", **data}, timeout=20)
-        except requests.RequestException as e:
-            error = type(e).__name__
+        except requests.RequestException:
+            error = "Could not reach ClinVar. Check your internet connection and try again."
         else:
             if response.status_code == 200:
                 return response
-            error = f"HTTP {response.status_code}"
-            if response.status_code != 429 and response.status_code < 500:
-                break
+            if response.status_code == 429:
+                error = "ClinVar is limiting requests right now. Wait a minute and try again."
+            else:
+                error = f"ClinVar is having problems (HTTP {response.status_code}). Try again later."
+                if response.status_code < 500:
+                    break
         time.sleep(attempt + 1)
-    raise LookupFailed(f"ClinVar {tool} failed ({error})")
+    raise LookupFailed(error)
 
 
 def _candidates(chrom, pos, ref, alt, field):
@@ -62,7 +65,7 @@ def _candidates(chrom, pos, ref, alt, field):
     term = f"{chrom}[chr] AND {pos}:{pos + len(ref) + PAD}[{field}]"
     found = _post("esearch", term=term, retmode="json", retmax=MAX_HITS).json()["esearchresult"]
     if "ERROR" in found or int(found["count"]) > MAX_HITS:
-        raise LookupFailed("ClinVar search failed or returned too many records to check")
+        raise LookupFailed("ClinVar search failed or returned too many records to check.")
     ids = found["idlist"]
     keep = []
     for i in range(0, len(ids), 200):
@@ -134,5 +137,5 @@ def lookup_clinvar(chrom, pos, ref, alt, assembly):
                                       loc.get("alternateAlleleVCF")) == wanted):
                     return _parse(record)
     except (ValueError, KeyError, ET.ParseError) as e:  # a reply we cannot read is not "not found"
-        raise LookupFailed(f"ClinVar reply could not be read ({type(e).__name__})") from e
+        raise LookupFailed(f"ClinVar sent a reply that could not be read ({type(e).__name__}). Try again later.") from e
     return None

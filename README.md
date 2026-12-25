@@ -14,6 +14,8 @@ _Screenshot coming soon._
 - Shows ClinVar's **somatic** (tumour) clinical impact and oncogenicity separately from germline.
 - Adds **gnomAD** allele frequency and in-silico scores (CADD, REVEL, SIFT, PolyPhen-2) from MyVariant.info. A missing value reads `not available`.
 - Asks an LLM (Groq, `openai/gpt-oss-120b` by default) to summarise those fields. The classification always comes from ClinVar, never from the model.
+- If the file has genotypes, skips variants the chosen sample does not carry and says how many. Unreported genotypes show as "genotype unknown".
+- Has sample data built in, so you can try it without a file. Database facts need no Groq key.
 - Works one variant at a time or in a batch, with PDF and CSV export. Supports hg19 (GRCh37) and hg38 (GRCh38).
 
 Each variant ends as **found**, **not found**, **lookup failed** or **unsupported**. A failed or empty lookup is never turned into a classification.
@@ -67,5 +69,6 @@ Each variant's position and alleles are sent to **NCBI** and **MyVariant.info**.
 - **Frequency and scores can be missing** for indels that MyVariant.info files under a different ID. This does not mean the variant is uncommon.
 - Only DNA sequence changes are supported, not symbolic alleles such as `<DEL>`.
 - The app applies no ACMG/AMP criteria.
-- A lookup takes several seconds. Each browser session is limited to 20 AI reports.
+- Files are limited to 1 MB and 20 variants. Larger files are rejected whole, never cut.
+- A lookup takes several seconds. The API allows 20 AI reports per Groq key per hour; restarting it resets the count.
 - The app has no login. Run it on your own machine.

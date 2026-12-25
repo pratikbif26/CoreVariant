@@ -1,3 +1,6 @@
+import csv
+import io
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -58,3 +61,55 @@ def test_bad_input_is_rejected_without_echoing_the_key(lookup, change):
     response = client.post("/interpret", json={**BODY, **change}, headers=KEY)
     assert response.status_code == 422
     assert "secret-key" not in response.text
+
+
+def test_sample_data_round_trips_through_parse():
+    text = client.get("/sample").text
+    body = client.post("/parse", content=text.encode()).json()
+    assert body["variants"] and body["build"] == "hg19"
+
+
+@pytest.mark.parametrize("content, status, words", [
+    (b"", 422, "empty"),
+    (b"x" * (1024 * 1024 + 1), 413, "1 MB"),
+    ("#CHROM\n".encode() + b"".join(b"1\t%d\t.\tC\tA\n" % i for i in range(1, 22)), 413, "limit is 20"),
+])
+def test_parse_rejects_with_a_reason(content, status, words):
+    response = client.post("/parse", content=content)
+    assert response.status_code == status
+    assert words in response.json()["detail"]
+
+
+def test_report_limit_is_kept_by_the_server(lookup):
+    for _ in range(20):
+        assert client.post("/interpret", json=BODY, headers=KEY).json()["report"] == "the report"
+    body = client.post("/interpret", json=BODY, headers=KEY).json()
+    assert body["report"] is None and body["facts"]
+    assert "limit" in body["error"] and "minutes" in body["error"]
+
+
+def test_report_limit_is_per_key_and_expires(lookup, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(api.main, "clock", lambda: now[0])
+    for _ in range(20):
+        client.post("/interpret", json=BODY, headers=KEY)
+    other = client.post("/interpret", json=BODY, headers={"X-Groq-Api-Key": "another"}).json()
+    assert other["report"] == "the report"
+    now[0] += 3601
+    assert client.post("/interpret", json=BODY, headers=KEY).json()["report"] == "the report"
+
+
+def test_lookups_without_a_report_do_not_use_up_the_limit(lookup):
+    for _ in range(25):
+        client.post("/interpret", json=BODY)
+    assert client.post("/interpret", json=BODY, headers=KEY).json()["report"] == "the report"
+
+
+def test_csv_keeps_its_columns_and_says_research_use_only():
+    rows = [{"Variant": "=cmd()", "Summary": "line one\nline, two"}, {"Variant": "v2", "Summary": "s"}]
+    response = client.post("/export/csv", json={"rows": rows})
+    table = list(csv.DictReader(io.StringIO(response.text)))
+    assert list(table[0]) == ["Variant", "Summary", "Notice"]
+    assert [row["Notice"].startswith("Research use only") for row in table] == [True, True]
+    assert table[0]["Variant"] == "'=cmd()"  # not run as a spreadsheet formula
+    assert table[0]["Summary"] == "line one\nline, two"

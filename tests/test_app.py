@@ -26,8 +26,9 @@ def calls(monkeypatch):
     monkeypatch.delenv("API_URL", raising=False)
     client = TestClient(api.main.app)
 
-    def post(url, json, headers, timeout):
-        return client.post(url.removeprefix("http://localhost:8000"), json=json, headers=headers)
+    def post(url, timeout, json=None, headers=None, data=None, params=None):
+        path = url.removeprefix("http://localhost:8000")
+        return client.post(path, json=json, content=data, headers=headers, params=params)
 
     monkeypatch.setattr(requests, "post", post)
     monkeypatch.setattr(streamlit, "file_uploader", lambda *a, **k: io.BytesIO(VCF.encode()))
@@ -75,25 +76,6 @@ def test_llm_error_is_an_error_without_pdf(calls, monkeypatch):
     assert any("boom" in e.value for e in at.error)
     assert not at.get("download_button")
     assert not at.exception
-
-
-def test_session_limit_stops_single_requests(calls):
-    at = run_app({"GROQ_API_KEY": "k"})
-    at.session_state["report_requests"] = 20
-    at.button(key="btn_single").click().run()
-    assert calls == []
-    assert any("limit" in e.value for e in at.error)
-    assert not at.get("download_button")
-
-
-def test_session_limit_applies_inside_a_batch(calls):
-    at = run_app({"GROQ_API_KEY": "k"})
-    at.session_state["report_requests"] = 19
-    at.button(key="btn_batch").click().run()
-    assert len(calls) == 1
-    summaries = at.dataframe[-1].value["Summary"].tolist()
-    assert summaries[0] == "report"
-    assert all(s.startswith("not available") for s in summaries[1:])
 
 
 @pytest.mark.parametrize("status", ["not_found", "lookup_failed", "unsupported"])
@@ -152,8 +134,12 @@ def test_somatic_is_shown_and_facts_survive_an_llm_error(calls, monkeypatch):
 
 
 def test_unreachable_api_is_lookup_failed(calls, monkeypatch):
-    def down(*a, **k):
-        raise requests.ConnectionError()
+    working = requests.post
+
+    def down(url, **kwargs):
+        if url.endswith("/interpret"):
+            raise requests.ConnectionError()
+        return working(url, **kwargs)
 
     monkeypatch.setattr(requests, "post", down)
     at = run_app({"GROQ_API_KEY": "k"})
@@ -174,3 +160,59 @@ def test_position_the_api_rejects_is_unsupported(calls, monkeypatch):
 def test_app_says_research_use_only(calls):
     at = run_app()
     assert any("Research use only" in c.value for c in at.caption)
+
+
+def pick(monkeypatch, text):
+    monkeypatch.setattr(streamlit, "file_uploader", lambda *a, **k: io.BytesIO(text.encode()))
+
+
+def shows_report(at):
+    return any("the report" in m.value or m.value == "report" for m in at.markdown)
+
+
+def test_results_stay_after_a_rerun(calls):
+    at = run_app({"GROQ_API_KEY": "k"})
+    at.button(key="btn_single").click().run()
+    at.button(key="btn_batch").click().run()
+    at.run()  # what a download click does
+    assert shows_report(at) and len(at.get("download_button")) == 2
+    assert len(calls) == 4  # one single and three batch, none repeated
+
+
+def test_results_are_cleared_when_the_build_changes(calls):
+    at = run_app({"GROQ_API_KEY": "k"})
+    at.button(key="btn_single").click().run()
+    at.selectbox(key="assembly").select("hg38").run()
+    assert not shows_report(at) and not at.get("download_button")
+
+
+def test_facts_without_a_key(calls):
+    at = run_app()
+    at.button(key="btn_single").click().run()
+    assert calls == []
+    assert any("Pathogenic" in m.value for m in at.markdown)
+    assert at.get("download_button")
+    at.button(key="btn_batch").click().run()
+    assert at.dataframe[-1].value["Summary"].tolist() == ["not available (no Groq key)"] * 3
+
+
+def test_sample_data_button(calls, monkeypatch):
+    monkeypatch.setattr(streamlit, "file_uploader", lambda *a, **k: None)
+    at = run_app()
+    at.button(key="btn_sample").click().run()
+    assert at.dataframe[0].value["ID"].tolist()[0] == "BRAF_V600E"
+    assert any("Skipped 1" in i.value for i in at.info)
+
+
+def test_file_problems_are_explained(calls, monkeypatch):
+    pick(monkeypatch, "")
+    assert any("empty" in e.value for e in run_app().error)
+
+
+def test_several_samples_ask_which(calls, monkeypatch):
+    pick(monkeypatch, "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tmum\tchild\n"
+                      "1\t5\tx\tA\tG\t.\t.\t.\tGT\t0/1\t0/0\n")
+    at = run_app()
+    assert not at.dataframe
+    next(box for box in at.selectbox if "several samples" in box.label).select("mum").run()
+    assert at.dataframe[0].value["GENOTYPE"].tolist() == ["0/1"]

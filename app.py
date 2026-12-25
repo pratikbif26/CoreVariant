@@ -1,11 +1,13 @@
 
+import hashlib
 import os
 import re
 import streamlit as st
 import pandas as pd
 import requests
 import time
-from src.vcf_parser import detect_build, parse_uploaded_vcf
+from src.export import to_csv
+from src.vcf_parser import SAMPLE_VCF
 from src.pdf_exporter import generate_pdf_bytes
 
 # --- 1. PAGE & THEME CONFIGURATION ---
@@ -103,11 +105,6 @@ st.markdown("""
 # --- 2. PERSISTENT SESSION STATE ---
 if "groq_api_key" not in st.session_state:
     st.session_state["groq_api_key"] = ""
-if "report_requests" not in st.session_state:
-    st.session_state["report_requests"] = 0
-
-# Protects the Groq quota. A page reload starts a new session.
-MAX_REPORTS_PER_SESSION = 20
 API_URL = os.getenv("API_URL", "http://localhost:8000")
 
 
@@ -136,6 +133,7 @@ with st.sidebar:
     st.markdown("---")
     
     st.subheader("Authentication")
+    st.caption("Optional: a Groq key is only needed for the AI summary.")
     
     if SERVER_KEY:
         st.markdown('<div class="auth-badge">🟢 Engine Authenticated & Ready</div>', unsafe_allow_html=True)
@@ -188,9 +186,11 @@ with col2:
 st.markdown("<br>", unsafe_allow_html=True)
 
 # --- 5. DATA PIPELINE UI ---
+NO_ANSWER = "Lookup failed: no answer from the API. This says nothing about the variant."
+
+
 def interpret(row):
-    """Ask the API about one row. The key is only sent while the session is under its limit."""
-    limited = st.session_state["report_requests"] >= MAX_REPORTS_PER_SESSION
+    """Ask the API about one row. The API enforces the AI report limit."""
     key = SERVER_KEY or st.session_state["groq_api_key"]
     body = {
         "chrom": row["CHROM"], "pos": row["POS"], "ref": row["REF"], "alt": row["ALT"],
@@ -199,137 +199,180 @@ def interpret(row):
     try:
         response = requests.post(
             f"{API_URL}/interpret", json=body,
-            headers={} if limited else {"X-Groq-Api-Key": key}, timeout=180,
+            headers={"X-Groq-Api-Key": key} if key else {}, timeout=180,
         )
         if response.status_code == 422:
             return no_answer("unsupported", "The API rejected this row. Check its CHROM and POS.")
         if response.status_code != 200:
             raise requests.HTTPError(f"HTTP {response.status_code}")
-        answer = response.json()
-    except (requests.RequestException, ValueError) as e:
-        return no_answer("lookup_failed", f"Lookup failed: no answer from the API ({type(e).__name__}). "
-                                          "This says nothing about the variant.")
+        return response.json()
+    except (requests.RequestException, ValueError):
+        return no_answer("lookup_failed", NO_ANSWER)
 
-    if answer["evidence"]["status"] == "found":
-        if limited:
-            answer["error"] = f"Session limit of {MAX_REPORTS_PER_SESSION} report requests reached."
-        else:
-            st.session_state["report_requests"] += 1
+
+def parse(content, sample=None):
+    """Ask the API to read the file. Shows the reason and stops the page if it cannot be used."""
+    try:
+        response = requests.post(
+            f"{API_URL}/parse", data=content, params={"sample": sample} if sample else {}, timeout=30
+        )
+        answer = response.json()
+    except (requests.RequestException, ValueError):
+        st.error("The API did not answer, so the file could not be read. Check that it is running.")
+        st.stop()
+    if response.status_code != 200:
+        st.error(answer.get("detail", "The file could not be read."))
+        st.stop()
     return answer
 
 
+def show_report(label, answer):
+    data, report = answer["evidence"], answer["report"]
+    if data["status"] == "lookup_failed":
+        st.error(data["message"])
+        return
+    if data["status"] != "found":
+        st.warning(data["message"])
+        return
+    if data["message"]:
+        st.info(data["message"])
+    if data["conflict"]:
+        st.warning("ClinVar submissions disagree. Check each one below.")
+    if answer["error"]:
+        st.error(answer["error"])
+    elif not report:
+        st.info("No Groq key: showing the database facts without an AI summary.")
+    st.subheader(f"📄 Variant Evidence Report: {label}")
+    with st.container(border=True):
+        st.markdown(report or answer["facts"])
+    if data["submissions"]:
+        st.dataframe(pd.DataFrame(data["submissions"]).fillna("not available"), width="stretch")
+    if not answer["error"]:  # no PDF export after a failed report
+        st.download_button(
+            label="📥 Export Report (PDF)",
+            data=generate_pdf_bytes(
+                report or answer["facts"], label, data["gene"] or "not available",
+                data["classification"] or "not available",
+            ),
+            file_name=re.sub(r"[^A-Za-z0-9._-]+", "_", f"CoreVariant_{label}")[:100] + ".pdf",
+            mime="application/pdf",
+            type="primary",
+        )
+
+
+def use_sample():
+    st.session_state["use_sample"] = True
+    st.session_state["assembly"] = "hg19"  # the sample positions are GRCh37
+
+
+with col2:
+    st.button("Try sample data", key="btn_sample", on_click=use_sample)
+
+content = None
 if uploaded_vcf is not None:
-    df_variants = parse_uploaded_vcf(uploaded_vcf)
-    
-    if not df_variants.empty:
-        header_build = detect_build(uploaded_vcf.getvalue().decode("utf-8"))
-        if header_build and header_build != assembly:
-            st.warning(f"This VCF header says {header_build}, but {assembly} is selected in the sidebar.")
+    st.session_state["use_sample"] = False
+    content = uploaded_vcf.getvalue()
+elif st.session_state.get("use_sample"):
+    content = SAMPLE_VCF.encode()
+    st.info("Sample data: public ClinVar variants with made-up genotypes.")
 
-        st.divider()
-        st.subheader("Detected Loci")
-        st.dataframe(df_variants, width="stretch")
-        
-        tab1, tab2 = st.tabs(["Single Locus Query", "Batch Pipeline"])
-        
-        # --- TAB 1: SINGLE QUERY ---
-        with tab1:
-            st.markdown("#### Analyze Individual Locus")
-            selected_variant = st.selectbox("Select variant:", df_variants["LABEL"].tolist())
-            
-            if st.button("Generate Report", type="primary", key="btn_single"):
-                if not (SERVER_KEY or st.session_state["groq_api_key"]):
-                    st.error("⚠️ Please authenticate your Groq API Key in the sidebar first.")
-                else:
-                    with st.spinner(f"Retrieving global database evidence for {selected_variant}..."):
-                        answer = interpret(df_variants[df_variants["LABEL"] == selected_variant].iloc[0])
-                        data, llm_report = answer["evidence"], answer["report"]
-                        if data["status"] == "found":
-                            if data["message"]:
-                                st.info(data["message"])
-                            if data["conflict"]:
-                                st.warning("ClinVar submissions disagree. Check each one below.")
-                            if answer["error"]:
-                                st.error(answer["error"])
-                            st.subheader("📄 Variant Evidence Report")
-                            with st.container(border=True):
-                                st.markdown(llm_report or answer["facts"])
-                            if data["submissions"]:
-                                st.dataframe(
-                                    pd.DataFrame(data["submissions"]).fillna("not available"),
-                                    width="stretch",
-                                )
-                        elif data["status"] == "lookup_failed":
-                            st.error(data["message"])
-                        else:
-                            st.warning(data["message"])
+if content is None:
+    st.session_state.pop("context", None)
+else:
+    digest = hashlib.sha256(content).hexdigest()
+    parsed = parse(content)
+    if parsed["needs_sample"]:
+        sample = st.selectbox(
+            "This file has several samples. Which one should be used?",
+            parsed["samples"], index=None, key=f"sample_{digest}",
+        )
+        if sample is None:
+            st.stop()
+        parsed = parse(content, sample)
 
-                        if llm_report:
-                            gene = data["gene"] or "not available"
-                            pdf_bytes = generate_pdf_bytes(
-                                llm_report, selected_variant, gene, data["classification"] or "not available"
-                            )
-                            
-                            st.download_button(
-                                label="📥 Export Report (PDF)",
-                                data=pdf_bytes,
-                                file_name=re.sub(r"[^A-Za-z0-9._-]+", "_", f"CoreVariant_{selected_variant}")[:100] + ".pdf",
-                                mime="application/pdf",
-                                type="primary"
-                            )
+    # Results stay on screen until the file, build or sample changes.
+    context = (digest, assembly, parsed["sample"])
+    if st.session_state.get("context") != context:
+        st.session_state.update(context=context, single=None, batch=None)
 
-        # --- TAB 2: BATCH PIPELINE ---
-        with tab2:
-            st.markdown("#### Batch Process Entire VCF")
-            st.markdown("Automatically query global databases and generate structured summaries for all detected loci.")
-            
-            if st.button("Run Batch Pipeline", type="primary", key="btn_batch"):
-                if not (SERVER_KEY or st.session_state["groq_api_key"]):
-                    st.error("⚠️ Please authenticate your Groq API Key in the sidebar first.")
-                else:
-                    progress_bar = st.progress(0)
-                    status_text = st.empty()
-                    
-                    batch_results = []
-                    report_errors = set()
-                    total_variants = len(df_variants)
-                    
-                    for i, row in df_variants.iterrows():
-                        status_text.text(f"Analyzing {row['LABEL']} ({i+1}/{total_variants})...")
-                        answer = interpret(row)
-                        data = answer["evidence"]
-                        summary = data["message"]
-                        if data["status"] == "found":
-                            summary = answer["report"] or "not available (report failed)"
-                            if answer["error"]:
-                                report_errors.add(answer["error"])
-                            
-                        batch_results.append({
-                            "Variant": row["LABEL"],
-                            "Status": data["status"].replace("_", " "),
-                            "Gene": data["gene"] or "not available",
-                            "Germline classification": data["classification"] or "not available",
-                            "Review status": data["review_status"] or "not available",
-                            "Somatic clinical impact": data.get("somatic_impact") or "not available",
-                            "Oncogenicity": data.get("oncogenicity") or "not available",
-                            "Summary": summary
-                        })
-                        progress_bar.progress((i + 1) / total_variants)
-                        
-                    status_text.text("✅ CoreVariant Batch Execution Complete!")
-                    for message in report_errors:
-                        st.error(message)
-                    
-                    df_batch = pd.DataFrame(batch_results)
-                    st.dataframe(df_batch, width="stretch")
-                    
-                    csv_data = df_batch.to_csv(index=False).encode('utf-8')
-                    st.download_button(
-                        label="📥 Export Batch Summary (CSV)",
-                        data=csv_data,
-                        file_name="CoreVariant_Batch_Summary.csv",
-                        mime="text/csv",
-                        type="primary"
-                    )
-    else:
-        st.error("Could not parse variants. Please ensure this is a valid VCF format.")
+    if parsed["build"] and parsed["build"] != assembly:
+        st.warning(f"This VCF header says {parsed['build']}, but {assembly} is selected in the sidebar.")
+    if parsed["skipped"]:
+        st.info(f"Skipped {parsed['skipped']} variant(s) that sample {parsed['sample']} does not carry.")
+    if parsed["unreadable"]:
+        st.warning(f"{parsed['unreadable']} line(s) could not be read and are not in the list below.")
+    if not parsed["variants"]:
+        st.warning("There are no variants to look up in this file for the chosen sample.")
+        st.stop()
+
+    df_variants = pd.DataFrame(parsed["variants"])
+    st.divider()
+    st.subheader("Detected Loci")
+    st.dataframe(df_variants, width="stretch")
+
+    tab1, tab2 = st.tabs(["Single Locus Query", "Batch Pipeline"])
+
+    # --- TAB 1: SINGLE QUERY ---
+    with tab1:
+        st.markdown("#### Analyze Individual Locus")
+        selected_variant = st.selectbox("Select variant:", df_variants["LABEL"].tolist())
+
+        if st.button("Generate Report", type="primary", key="btn_single"):
+            with st.spinner(f"Retrieving global database evidence for {selected_variant}..."):
+                row = df_variants[df_variants["LABEL"] == selected_variant].iloc[0]
+                st.session_state["single"] = (selected_variant, interpret(row))
+        if st.session_state["single"]:
+            show_report(*st.session_state["single"])
+
+    # --- TAB 2: BATCH PIPELINE ---
+    with tab2:
+        st.markdown("#### Batch Process Entire VCF")
+        st.markdown("Automatically query global databases and generate structured summaries for all detected loci.")
+
+        if st.button("Run Batch Pipeline", type="primary", key="btn_batch"):
+            progress_bar = st.progress(0)
+            status_text = st.empty()
+            batch_results = []
+            report_errors = []
+            total_variants = len(df_variants)
+            has_key = bool(SERVER_KEY or st.session_state["groq_api_key"])
+
+            for i, row in df_variants.iterrows():
+                status_text.text(f"Analyzing {row['LABEL']} ({i+1}/{total_variants})...")
+                answer = interpret(row)
+                data = answer["evidence"]
+                summary = data["message"]
+                if data["status"] == "found":
+                    missing = "report failed" if has_key else "no Groq key"
+                    summary = answer["report"] or f"not available ({missing})"
+                    if answer["error"] and answer["error"] not in report_errors:
+                        report_errors.append(answer["error"])
+
+                batch_results.append({
+                    "Variant": row["LABEL"],
+                    "Genotype": row["GENOTYPE"],
+                    "Status": data["status"].replace("_", " "),
+                    "Gene": data["gene"] or "not available",
+                    "Germline classification": data["classification"] or "not available",
+                    "Review status": data["review_status"] or "not available",
+                    "Somatic clinical impact": data.get("somatic_impact") or "not available",
+                    "Oncogenicity": data.get("oncogenicity") or "not available",
+                    "Summary": summary
+                })
+                progress_bar.progress((i + 1) / total_variants)
+
+            status_text.text("✅ CoreVariant Batch Execution Complete!")
+            st.session_state["batch"] = (batch_results, report_errors)
+
+        if st.session_state["batch"]:
+            batch_results, report_errors = st.session_state["batch"]
+            for message in report_errors:
+                st.error(message)
+            st.dataframe(pd.DataFrame(batch_results), width="stretch")
+            st.download_button(
+                label="📥 Export Batch Summary (CSV)",
+                data=to_csv(batch_results).encode("utf-8"),
+                file_name="CoreVariant_Batch_Summary.csv",
+                mime="text/csv",
+                type="primary"
+            )

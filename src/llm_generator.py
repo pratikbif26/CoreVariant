@@ -4,7 +4,7 @@ import re
 import unicodedata
 from collections import Counter
 
-from groq import Groq
+from groq import APIConnectionError, APIStatusError, AuthenticationError, Groq, RateLimitError
 
 SYSTEM_PROMPT = (
     "You write a short plain-English summary (at most 120 words, one paragraph, no headings, lists or tables) "
@@ -118,6 +118,14 @@ def build_report(variant_id, evidence, api_key):
             temperature=0.1,
         )
         summary = completion.choices[0].message.content
+    except RateLimitError as e:
+        raise ReportError("Groq's rate limit was reached. Wait a minute and try again.") from e
+    except AuthenticationError as e:
+        raise ReportError("Groq rejected the API key. Check the key and try again.") from e
+    except APIConnectionError as e:
+        raise ReportError("Could not reach Groq. Check your internet connection and try again.") from e
+    except APIStatusError as e:
+        raise ReportError(f"Groq could not write the summary (HTTP {e.status_code}). Try again later.") from e
     except Exception as e:
         # Never let the key reach the screen through an error message.
         raise ReportError(f"Groq request failed: {str(e).replace(api_key, '[key]')}") from e

@@ -85,7 +85,7 @@ def fetch_variant(chrom, pos, ref, alt, assembly):
         clinvar = lookup_clinvar(chrom, pos, ref, alt, assembly)
     except LookupFailed as e:
         return {**result, "status": "lookup_failed",
-                "message": f"Lookup failed: {e}. This says nothing about the variant."}
+                "message": f"Lookup failed. {e} This says nothing about the variant."}
     result.update(clinvar or {})
     result["gene"] = result["gene"] or _dig(data, "dbsnp.gene.symbol")
 
