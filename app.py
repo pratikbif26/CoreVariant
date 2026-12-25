@@ -3,10 +3,9 @@ import os
 import re
 import streamlit as st
 import pandas as pd
+import requests
 import time
 from src.vcf_parser import detect_build, parse_uploaded_vcf
-from src.api_fetcher import fetch_variant
-from src.llm_generator import ReportError, build_report, format_facts
 from src.pdf_exporter import generate_pdf_bytes
 
 # --- 1. PAGE & THEME CONFIGURATION ---
@@ -109,6 +108,7 @@ if "report_requests" not in st.session_state:
 
 # Protects the Groq quota. A page reload starts a new session.
 MAX_REPORTS_PER_SESSION = 20
+API_URL = os.getenv("API_URL", "http://localhost:8000")
 
 
 def server_api_key():
@@ -123,12 +123,12 @@ def server_api_key():
 SERVER_KEY = server_api_key()
 
 
-def request_report(variant_id, retrieved_data):
-    """One LLM report, counted against the session limit."""
-    if st.session_state["report_requests"] >= MAX_REPORTS_PER_SESSION:
-        raise ReportError(f"Session limit of {MAX_REPORTS_PER_SESSION} report requests reached.")
-    st.session_state["report_requests"] += 1
-    return build_report(variant_id, retrieved_data, SERVER_KEY or st.session_state["groq_api_key"])
+def no_answer(status, message):
+    evidence = {
+        "status": status, "message": message, "gene": None, "classification": None,
+        "review_status": None, "conflict": False, "submissions": [],
+    }
+    return {"evidence": evidence, "facts": None, "report": None, "error": None}
 
 # --- 3. SIDEBAR AUTH & CONFIGURATION ---
 with st.sidebar:
@@ -187,8 +187,34 @@ with col2:
 st.markdown("<br>", unsafe_allow_html=True)
 
 # --- 5. DATA PIPELINE UI ---
-def lookup(row):
-    return fetch_variant(row["CHROM"], row["POS"], row["REF"], row["ALT"], assembly)
+def interpret(row):
+    """Ask the API about one row. The key is only sent while the session is under its limit."""
+    limited = st.session_state["report_requests"] >= MAX_REPORTS_PER_SESSION
+    key = SERVER_KEY or st.session_state["groq_api_key"]
+    body = {
+        "chrom": row["CHROM"], "pos": row["POS"], "ref": row["REF"], "alt": row["ALT"],
+        "assembly": assembly, "variant_id": row["LABEL"],
+    }
+    try:
+        response = requests.post(
+            f"{API_URL}/interpret", json=body,
+            headers={} if limited else {"X-Groq-Api-Key": key}, timeout=180,
+        )
+        if response.status_code == 422:
+            return no_answer("unsupported", "The API rejected this row. Check its CHROM and POS.")
+        if response.status_code != 200:
+            raise requests.HTTPError(f"HTTP {response.status_code}")
+        answer = response.json()
+    except (requests.RequestException, ValueError) as e:
+        return no_answer("lookup_failed", f"Lookup failed: no answer from the API ({type(e).__name__}). "
+                                          "This says nothing about the variant.")
+
+    if answer["evidence"]["status"] == "found":
+        if limited:
+            answer["error"] = f"Session limit of {MAX_REPORTS_PER_SESSION} report requests reached."
+        else:
+            st.session_state["report_requests"] += 1
+    return answer
 
 
 if uploaded_vcf is not None:
@@ -215,20 +241,18 @@ if uploaded_vcf is not None:
                     st.error("⚠️ Please authenticate your Groq API Key in the sidebar first.")
                 else:
                     with st.spinner(f"Retrieving global database evidence for {selected_variant}..."):
-                        data = lookup(df_variants[df_variants["LABEL"] == selected_variant].iloc[0])
-                        llm_report = None
+                        answer = interpret(df_variants[df_variants["LABEL"] == selected_variant].iloc[0])
+                        data, llm_report = answer["evidence"], answer["report"]
                         if data["status"] == "found":
                             if data["message"]:
                                 st.info(data["message"])
                             if data["conflict"]:
                                 st.warning("ClinVar submissions disagree. Check each one below.")
-                            try:
-                                llm_report = request_report(selected_variant, data)
-                            except ReportError as e:
-                                st.error(str(e))
+                            if answer["error"]:
+                                st.error(answer["error"])
                             st.subheader("📄 Variant Evidence Report")
                             with st.container(border=True):
-                                st.markdown(llm_report or format_facts(selected_variant, data))
+                                st.markdown(llm_report or answer["facts"])
                             if data["submissions"]:
                                 st.dataframe(
                                     pd.DataFrame(data["submissions"]).fillna("not available"),
@@ -271,14 +295,13 @@ if uploaded_vcf is not None:
                     
                     for i, row in df_variants.iterrows():
                         status_text.text(f"Analyzing {row['LABEL']} ({i+1}/{total_variants})...")
-                        data = lookup(row)
+                        answer = interpret(row)
+                        data = answer["evidence"]
                         summary = data["message"]
                         if data["status"] == "found":
-                            try:
-                                summary = request_report(row["LABEL"], data)
-                            except ReportError as e:
-                                summary = "not available (report failed)"
-                                report_errors.add(str(e))
+                            summary = answer["report"] or "not available (report failed)"
+                            if answer["error"]:
+                                report_errors.add(answer["error"])
                             
                         batch_results.append({
                             "Variant": row["LABEL"],

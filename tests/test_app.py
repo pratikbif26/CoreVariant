@@ -2,10 +2,13 @@
 import io
 
 import pytest
+import requests
 import streamlit
+from fastapi.testclient import TestClient
 from streamlit.testing.v1 import AppTest
 
-from src import api_fetcher, llm_generator
+import api.main
+from src import llm_generator
 
 VCF = "#CHROM\tPOS\tID\tREF\tALT\n" + "".join(f"1\t{i}\tv{i}\tA\tG\n" for i in range(1, 4))
 HIT = {
@@ -20,9 +23,16 @@ def calls(monkeypatch):
     """Records the key used for each LLM call."""
     made = []
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("API_URL", raising=False)
+    client = TestClient(api.main.app)
+
+    def post(url, json, headers, timeout):
+        return client.post(url.removeprefix("http://localhost:8000"), json=json, headers=headers)
+
+    monkeypatch.setattr(requests, "post", post)
     monkeypatch.setattr(streamlit, "file_uploader", lambda *a, **k: io.BytesIO(VCF.encode()))
-    monkeypatch.setattr(api_fetcher, "fetch_variant", lambda *a: HIT)
-    monkeypatch.setattr(llm_generator, "build_report", lambda v, d, key: made.append(key) or "report")
+    monkeypatch.setattr(api.main, "fetch_variant", lambda *a: HIT)
+    monkeypatch.setattr(api.main, "build_report", lambda v, d, key: made.append(key) or "report")
     return made
 
 
@@ -59,7 +69,7 @@ def test_llm_error_is_an_error_without_pdf(calls, monkeypatch):
     def fail(*a):
         raise llm_generator.ReportError("boom")
 
-    monkeypatch.setattr(llm_generator, "build_report", fail)
+    monkeypatch.setattr(api.main, "build_report", fail)
     at = run_app({"GROQ_API_KEY": "k"})
     at.button(key="btn_single").click().run()
     assert any("boom" in e.value for e in at.error)
@@ -89,7 +99,7 @@ def test_session_limit_applies_inside_a_batch(calls):
 @pytest.mark.parametrize("status", ["not_found", "lookup_failed", "unsupported"])
 def test_only_found_variants_reach_the_llm(calls, monkeypatch, status):
     miss = {**HIT, "status": status, "classification": None, "gene": None, "message": f"reason: {status}"}
-    monkeypatch.setattr(api_fetcher, "fetch_variant", lambda *a: miss)
+    monkeypatch.setattr(api.main, "fetch_variant", lambda *a: miss)
     at = run_app({"GROQ_API_KEY": "k"})
     at.button(key="btn_single").click().run()
     shown = [m.value for m in [*at.error, *at.warning]]
@@ -102,7 +112,7 @@ def test_only_found_variants_reach_the_llm(calls, monkeypatch, status):
 
 
 def test_conflict_is_warned(calls, monkeypatch):
-    monkeypatch.setattr(api_fetcher, "fetch_variant", lambda *a: {**HIT, "conflict": True})
+    monkeypatch.setattr(api.main, "fetch_variant", lambda *a: {**HIT, "conflict": True})
     at = run_app({"GROQ_API_KEY": "k"})
     at.button(key="btn_single").click().run()
     assert any("disagree" in w.value for w in at.warning)
@@ -110,7 +120,7 @@ def test_conflict_is_warned(calls, monkeypatch):
 
 def test_selected_build_is_used_and_header_mismatch_warned(calls, monkeypatch):
     used = []
-    monkeypatch.setattr(api_fetcher, "fetch_variant", lambda *a: used.append(a[-1]) or HIT)
+    monkeypatch.setattr(api.main, "fetch_variant", lambda *a: used.append(a[-1]) or HIT)
     vcf = "##reference=GRCh38\n" + VCF
     monkeypatch.setattr(streamlit, "file_uploader", lambda *a, **k: io.BytesIO(vcf.encode()))
     at = run_app({"GROQ_API_KEY": "k"})
@@ -131,11 +141,31 @@ def test_somatic_is_shown_and_facts_survive_an_llm_error(calls, monkeypatch):
     def fail(*a):
         raise llm_generator.ReportError("boom")
 
-    monkeypatch.setattr(llm_generator, "build_report", fail)
-    monkeypatch.setattr(api_fetcher, "fetch_variant", lambda *a: {**HIT, "somatic_impact": "Tier I - Strong"})
+    monkeypatch.setattr(api.main, "build_report", fail)
+    monkeypatch.setattr(api.main, "fetch_variant", lambda *a: {**HIT, "somatic_impact": "Tier I - Strong"})
     at = run_app({"GROQ_API_KEY": "k"})
     at.button(key="btn_single").click().run()
     assert any("Tier I - Strong" in m.value for m in at.markdown)
     assert not at.get("download_button")
     at.button(key="btn_batch").click().run()
     assert at.dataframe[-1].value["Somatic clinical impact"].tolist() == ["Tier I - Strong"] * 3
+
+
+def test_unreachable_api_is_lookup_failed(calls, monkeypatch):
+    def down(*a, **k):
+        raise requests.ConnectionError()
+
+    monkeypatch.setattr(requests, "post", down)
+    at = run_app({"GROQ_API_KEY": "k"})
+    at.button(key="btn_single").click().run()
+    assert any("Lookup failed" in e.value for e in at.error)
+    at.button(key="btn_batch").click().run()
+    assert at.dataframe[-1].value["Status"].tolist() == ["lookup failed"] * 3
+
+
+def test_position_the_api_rejects_is_unsupported(calls, monkeypatch):
+    vcf = VCF.replace("1\t1\t", "1\t0\t")
+    monkeypatch.setattr(streamlit, "file_uploader", lambda *a, **k: io.BytesIO(vcf.encode()))
+    at = run_app({"GROQ_API_KEY": "k"})
+    at.button(key="btn_single").click().run()
+    assert any("rejected" in w.value for w in at.warning)

@@ -1,5 +1,6 @@
 """ClinVar lookup through NCBI E-utilities, matched on the VCF position and alleles."""
 import re
+import threading
 import time
 import xml.etree.ElementTree as ET
 
@@ -12,6 +13,7 @@ MAX_HITS = 500
 PAD = 50
 BUILDS = {"hg19": ("GRCh37", "chrpos37"), "hg38": ("GRCh38", "chrpos")}
 _last_request = 0.0
+_throttle = threading.Lock()  # the API serves requests on several threads
 
 
 class LookupFailed(Exception):
@@ -38,8 +40,9 @@ def _post(tool, **data):
     """One E-utilities call, throttled, retried twice on 429, 5xx and network errors."""
     global _last_request
     for attempt in range(3):
-        time.sleep(max(0.0, _last_request + MIN_INTERVAL - time.monotonic()))
-        _last_request = time.monotonic()
+        with _throttle:
+            time.sleep(max(0.0, _last_request + MIN_INTERVAL - time.monotonic()))
+            _last_request = time.monotonic()
         try:
             response = requests.post(f"{EUTILS}/{tool}.fcgi", data={"db": "clinvar", **data}, timeout=20)
         except requests.RequestException as e:

@@ -19,10 +19,25 @@ Built to accelerate genomic triage, CoreVariant dynamically fetches live consens
 - **Batch Processing Pipeline:** Automatically loops through entire VCF files to look up and summarise each variant, exporting results to CSV.
 - **PDF Dossier Export:** Generates highly formatted, executive-ready PDF reports for individual variants.
 
-## 🛠️ Local Installation & Usage (Docker)
-The easiest way to run CoreVariant is via Docker, ensuring zero dependency conflicts.
+## 🛠️ Run it
 
-1. **Clone the repository:**
-   ```bash
-   git clone [https://github.com/pratikbif26/CoreVariant.git](https://github.com/pratikbif26/CoreVariant.git)
-   cd CoreVariant
+The app has two parts: an API (`api/main.py`, port 8000) and the Streamlit UI (port 8501).
+Put your Groq key in `.streamlit/secrets.toml` as `GROQ_API_KEY = "..."`, or set the `GROQ_API_KEY` environment variable.
+
+**With Docker**
+
+```bash
+git clone https://github.com/pratikbif26/CoreVariant.git
+cd CoreVariant
+docker compose up --build   # if port 8501 is taken: UI_PORT=8502 docker compose up --build
+```
+
+**Without Docker** (two terminals)
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+.venv/bin/uvicorn api.main:app --port 8000
+.venv/bin/streamlit run app.py
+```
+
+Then open http://localhost:8501. Tests: `.venv/bin/pytest`.
