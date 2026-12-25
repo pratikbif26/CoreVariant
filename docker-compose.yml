@@ -1,28 +1,10 @@
 services:
-  api:
+  app:
     build: .
     image: corevariant
-    command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
     environment:
+      # Both are optional and are read from your shell or a .env file, never built into the image.
       - GROQ_MODEL
-    ports:
-      - "127.0.0.1:8000:8000"
-    healthcheck:
-      test: ["CMD", "curl", "--fail", "http://localhost:8000/health"]
-      interval: 5s
-      retries: 10
-
-  ui:
-    image: corevariant
-    pull_policy: never
-    environment:
-      - API_URL=http://api:8000
       - GROQ_API_KEY
-    volumes:
-      # The key file is read at run time and never copied into the image.
-      - ./.streamlit:/app/.streamlit:ro
     ports:
-      - "127.0.0.1:${UI_PORT:-8501}:8501"
-    depends_on:
-      api:
-        condition: service_healthy
+      - "127.0.0.1:${PORT:-8000}:8000"

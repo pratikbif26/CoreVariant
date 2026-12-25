@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a0908">
+  <title>CoreVariant: what ClinVar says about your variants</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230a0908'/%3E%3Crect x='12' y='4' width='8' height='24' rx='4' fill='%23b8733f'/%3E%3Crect x='8' y='11' width='16' height='4' rx='2' fill='%232fe6ff'/%3E%3C/svg%3E">
+  <link rel="preload" href="fonts/gloock-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="home.css">
+</head>
+<body>
+  <main id="home">
+    <div id="pinned">
+      <div id="scene">
+        <div id="backdrop"></div>
+        <img id="poster" src="nucleosome.webp" alt="">
+        <canvas id="gl" aria-hidden="true"></canvas>
+
+        <section id="hero">
+          <h1><span id="core">Core</span><span id="variant">Variant</span></h1>
+          <p id="tagline">From variant to evidence.</p>
+        </section>
+
+        <p id="line">One changed letter. What is known about it?</p>
+
+        <section id="intro" aria-labelledby="intro-title">
+          <h2 id="intro-title">See what the databases say about your variants</h2>
+          <p class="lead">ClinVar classifications, gnomAD frequencies and prediction scores, each shown as its source reports it.</p>
+          <div class="choices">
+            <button type="button" id="sample" class="big primary">Try sample data</button>
+            <button type="button" data-action="upload" class="big">Upload VCF</button>
+          </div>
+          <ol>
+            <li>Try the sample, or upload a VCF of up to 20 variants and 1&nbsp;MB.</li>
+            <li>The genome build is read from your file, or you choose it.</li>
+            <li>Open a variant to read its evidence, then export it.</li>
+          </ol>
+          <p class="small">What leaves this server: each variant is sent to NCBI and MyVariant.info. If you ask for an AI summary, its database fields are sent to Groq. Do not upload identifiable patient data.</p>
+          <p class="small">Research use only. Not for diagnosis or treatment decisions.</p>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <div id="results" hidden>
+    <header>
+      <a href="./" id="logo">CoreVariant</a>
+      <button type="button" id="back">Back</button>
+      <label class="build"><span>Genome build</span>
+        <select id="assembly">
+          <option value="" disabled>Choose a build</option>
+          <option value="hg19">hg19 (GRCh37)</option>
+          <option value="hg38">hg38 (GRCh38)</option>
+        </select>
+      </label>
+      <button type="button" data-action="upload">Upload another VCF</button>
+    </header>
+
+    <div id="messages" role="status"></div>
+
+    <main id="work" hidden>
+      <div id="map">
+        <div id="stage"></div>
+        <div id="tip" role="group" aria-label="Variant at this marker" hidden></div>
+        <p class="legend">
+          <span><i class="key selected"></i>Selected variant</span>
+          <span><i class="key"></i>Your other variants</span>
+          <span>Marker colour doesn't mean pathogenicity.</span>
+        </p>
+      </div>
+
+      <div id="sheet">
+        <aside aria-label="Variants in this file">
+          <div class="progress">
+            <span id="progress" role="status"></span>
+            <button type="button" id="cancel" hidden>Cancel</button>
+          </div>
+          <ul id="list"></ul>
+          <button type="button" id="csv" hidden>Export list (CSV)</button>
+        </aside>
+        <article id="panel" aria-live="polite"></article>
+      </div>
+    </main>
+
+    <p class="ruo bar">Research use only. Not for diagnosis or treatment decisions.</p>
+  </div>
+
+  <dialog id="upload-dialog">
+    <h2>Upload a VCF</h2>
+    <p>Up to 1&nbsp;MB and 20 variants. Unzip <code>.vcf.gz</code> files first. Variants are sent to NCBI and MyVariant.info.</p>
+    <label class="consent"><input type="checkbox" id="consent"> This file has no identifiable patient data.</label>
+    <label class="file">Choose file <input type="file" id="file" accept=".vcf,.gz,text/plain" disabled></label>
+    <form method="dialog"><button>Close</button></form>
+  </dialog>
+
+  <script src="app.js"></script>
+  <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
+  <script type="module" src="home.js"></script>
+</body>
+</html>

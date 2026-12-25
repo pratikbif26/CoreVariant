@@ -37,3 +37,7 @@ Thumbs.db
 
 # Local virtual environment
 .venv/
+
+.env
+
+.env

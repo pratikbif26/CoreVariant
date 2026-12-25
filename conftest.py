@@ -7,3 +7,12 @@ def fresh_report_limit():
     import api.main
 
     getattr(api.main, "report_times", {}).clear()
+
+
+@pytest.fixture(autouse=True)
+def no_shared_state(monkeypatch):
+    """No cached lookups and no real server key inside tests."""
+    import api.main
+
+    getattr(api.main, "found_cache", {}).clear()
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)

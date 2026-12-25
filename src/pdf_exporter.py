@@ -1,3 +1,4 @@
+import re
 import textwrap
 from fpdf import FPDF
 
@@ -36,7 +37,10 @@ def generate_pdf_bytes(report_text, variant_id, gene, classification):
     # 2. Body Text Engine
     for line in report_text.split('\n'):
         clean_line = line.replace('**', '').replace('•', '-').replace('\t', '    ')
-        clean_line = clean_line.encode('latin-1', 'ignore').decode('latin-1').strip()
+        # The PDF font has no Greek letters; spell them rather than drop them.
+        clean_line = clean_line.translate(str.maketrans({"α": "alpha", "β": "beta", "γ": "gamma", "δ": "delta"}))
+        clean_line = re.sub(r"[\u2010-\u2015\u2212]", "-", clean_line)
+        clean_line = clean_line.encode('latin-1', 'replace').decode('latin-1').strip()
         
         if clean_line.startswith('---') or clean_line.startswith('==='):
             pdf.ln(2)
@@ -48,7 +52,7 @@ def generate_pdf_bytes(report_text, variant_id, gene, classification):
             
         # Section Headers (##)
         if line.startswith('##'):
-            header_title = clean_line.replace('## ', '')
+            header_title = clean_line.lstrip('# ')
             pdf.ln(4)
             pdf.set_fill_color(241, 245, 249) # Subtle Gray Highlight Box
             pdf.set_font("Helvetica", style="B", size=11)

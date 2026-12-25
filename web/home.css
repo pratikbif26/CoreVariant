@@ -1,0 +1,74 @@
+
+#home { background: var(--night); color: var(--paper); font-family: "Tenor Sans", Georgia, serif; }
+
+/* Still layout: what everyone gets without motion or WebGL. */
+#scene { position: relative; isolation: isolate; }
+#backdrop, #poster, #gl { position: absolute; top: 0; left: 0; width: 100%; height: 100vh; height: 100svh; z-index: -1; }
+#backdrop { background: radial-gradient(48% 60% at 50% 48%, #3a2c1f 0%, #1c1611 42%, transparent 76%); }
+#poster { object-fit: contain; }
+#gl { display: none; }
+#hero { min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+#home h1 { font-family: Gloock, Georgia, serif; font-weight: 400; font-size: clamp(3.5rem, 13vw, 11.5rem); line-height: 1; letter-spacing: -.01em; white-space: nowrap; text-shadow: 0 0 40px #000; }
+#home h1 span { display: inline-block; }
+#tagline { position: absolute; left: 1rem; right: 1rem; bottom: 6vh; font-size: clamp(1.05rem, 1.7vw, 1.45rem); letter-spacing: .01em; }
+#hero { position: relative; }
+#line { font-family: Gloock, Georgia, serif; font-size: clamp(1.6rem, 3.4vw, 3rem); line-height: 1.2; text-align: center; text-wrap: balance; padding: 3rem 1.25rem; }
+
+#intro { background: var(--paper); color: var(--ink); color-scheme: light; min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 4rem 1.25rem; }
+#intro h2 { font-family: Gloock, Georgia, serif; font-weight: 400; font-size: clamp(2rem, 4.2vw, 3.5rem); line-height: 1.1; letter-spacing: -.01em; max-width: 19ch; text-wrap: balance; }
+#intro .lead { margin-top: 1.1rem; font-size: 1.1rem; max-width: 46ch; color: var(--muted); text-wrap: balance; }
+.choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 1rem; margin-top: 2.25rem; }
+#intro ol { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 15rem)); gap: 1.5rem; margin-top: 4rem; counter-reset: step; }
+#intro li { counter-increment: step; border-top: 1px solid #1a151233; padding-top: 1rem; font-size: .9375rem; text-wrap: balance; }
+#intro li::before { content: counter(step); display: block; font-family: Gloock, Georgia, serif; font-size: 1.75rem; line-height: 1; margin-bottom: .6rem; color: var(--copper); }
+#intro .small { margin-top: 2.5rem; max-width: 60ch; font-size: .8125rem; color: var(--muted); text-wrap: pretty; }
+#intro .small + .small { margin-top: .5rem; }
+
+/* A wash of colour rises through the button on hover and keyboard focus. */
+.big { position: relative; isolation: isolate; overflow: hidden; min-height: 3.75rem; min-width: 14rem; padding: .75rem 2rem; font: 400 1.0625rem "Tenor Sans", Georgia, serif; border: 1.5px solid var(--ink); border-radius: 3rem; background: transparent; color: var(--ink); transition: transform .2s var(--ease-out), color .2s ease, border-color .2s ease, box-shadow .2s ease; }
+.big.primary { background: var(--copper); border-color: var(--copper); color: #fff8ef; }
+.big::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--ink); clip-path: inset(100% 0 0 0); transition: clip-path .28s var(--ease-out); }
+.big.primary::before { background: var(--copper-deep); }
+.big:focus-visible { outline: 2px solid var(--copper); outline-offset: 4px; color: var(--paper); }
+.big:focus-visible::before { clip-path: inset(0); }
+@media (hover: hover) and (pointer: fine) {
+  .big:hover:not(:disabled), .big.primary:hover:not(:disabled) { color: var(--paper); transform: translateY(-2px); box-shadow: 0 10px 22px -10px #1a151280; background-color: transparent; }
+  .big.primary:hover:not(:disabled) { background-color: var(--copper); }
+  .big:hover::before { clip-path: inset(0); }
+}
+.big:active:not(:disabled) { transform: translateY(0) scale(.97); box-shadow: none; }
+
+/* Live: one scene, pinned while the page scrolls through four screens of it. */
+html.live #pinned { height: 400vh; }
+html.live #scene { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; background: var(--night); }
+html.live #gl { display: block; height: 100%; z-index: 0; }
+html.live #backdrop { height: 100%; }
+html.live #scene.ready #poster, html.live #scene.ready h1 { opacity: 0; } /* the words are drawn in the scene */
+html.live #hero, html.live #line, html.live #intro { position: absolute; inset: 0; }
+html.live #hero { min-height: 0; pointer-events: none; }
+html.live #line { top: auto; bottom: 7vh; padding-block: 0; opacity: 0; pointer-events: none; text-shadow: 0 0 24px #000, 0 0 8px #000; }
+html.live #intro { background: none; min-height: 0; padding-block: 2rem; opacity: 0; pointer-events: none; overflow-y: auto; justify-content: safe center; }
+
+@media (max-width: 50rem) {
+  #home h1 { font-size: clamp(3.5rem, 25vw, 9rem); white-space: normal; }
+  #home h1 span { display: block; }
+  .choices { flex-direction: column; width: 100%; gap: .75rem; margin-top: 1.5rem; }
+  #intro ol { grid-template-columns: minmax(0, 20rem); gap: .9rem; margin-top: 2rem; }
+  #intro li::before { display: none; }
+  #intro .small { margin-top: 1.5rem; }
+}
+@media (max-height: 46rem) and (min-width: 50.01rem) {
+  #intro ol { margin-top: 2rem; }
+  #intro .small { margin-top: 1.25rem; }
+}
+@media (max-width: 50rem) and (max-height: 52rem) {
+  html.live #intro { padding-block: 1rem; }
+  #intro h2 { font-size: 1.625rem; }
+  #intro .lead { margin-top: .6rem; font-size: .9375rem; }
+  .choices { margin-top: 1rem; gap: .6rem; }
+  .big { min-height: 3rem; }
+  #intro ol { margin-top: 1rem; gap: .4rem; }
+  #intro li { padding-top: .4rem; font-size: .8125rem; }
+  #intro .small { margin-top: .75rem; font-size: .75rem; }
+  #intro .small + .small { margin-top: .35rem; }
+}

@@ -113,3 +113,51 @@ def test_csv_keeps_its_columns_and_says_research_use_only():
     assert [row["Notice"].startswith("Research use only") for row in table] == [True, True]
     assert table[0]["Variant"] == "'=cmd()"  # not run as a spreadsheet formula
     assert table[0]["Summary"] == "line one\nline, two"
+
+
+def test_summary_false_skips_the_llm(lookup):
+    body = client.post("/interpret", json={**BODY, "summary": False}, headers=KEY).json()
+    assert body["facts"] and body["report"] is None and body["error"] is None
+    assert api.main.report_times == {}
+
+
+def test_server_key_is_used_when_the_visitor_sends_none(lookup, monkeypatch):
+    used = []
+    monkeypatch.setattr(api.main, "build_report", lambda v, e, key: used.append(key) or "r")
+    monkeypatch.setenv("GROQ_API_KEY", "server-key")
+    assert client.post("/interpret", json=BODY).json()["reports_left"] == 19
+    client.post("/interpret", json=BODY, headers=KEY)
+    assert used == ["server-key", "secret-key"]
+    assert client.get("/config").json() == {"server_key": True, "report_limit": 20}
+    assert "server-key" not in client.get("/config").text
+
+
+def test_a_found_lookup_is_reused(monkeypatch):
+    calls = []
+    found = {"status": "found", "myvariant_status": "ok", "submissions": []}
+    monkeypatch.setattr(api.main, "fetch_variant", lambda *a: calls.append(a) or found)
+    client.post("/interpret", json=BODY)
+    client.post("/interpret", json=BODY)
+    assert len(calls) == 1
+
+
+def test_a_failed_lookup_is_not_reused(monkeypatch):
+    calls = []
+    failed = {"status": "lookup_failed"}
+    monkeypatch.setattr(api.main, "fetch_variant", lambda *a: calls.append(a) or failed)
+    client.post("/interpret", json=BODY)
+    client.post("/interpret", json=BODY)
+    assert len(calls) == 2
+
+
+def test_pdf_export():
+    body = {"variant_id": "v", "gene": "BRAF", "classification": "Pathogenic", "text": "## Variant\n- Gene: BRAF"}
+    response = client.post("/export/pdf", json=body)
+    assert response.headers["content-type"] == "application/pdf" and response.content.startswith(b"%PDF")
+    assert client.post("/export/pdf", json={**body, "text": "x" * 20001}).status_code == 422
+
+
+def test_the_screen_is_served():
+    page = client.get("/")
+    assert page.status_code == 200 and "Research use only" in page.text
+    assert client.get("/app.js").status_code == 200

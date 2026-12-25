@@ -2,7 +2,7 @@ import re
 
 import requests
 
-from src.clinvar import BUILDS, LookupFailed, chrom_name, lookup_clinvar, normalize
+from src.clinvar import BUILDS, LookupFailed, chrom_name, lookup_clinvar, lookup_gene, normalize
 
 BASES = re.compile(r"[ACGTN]+")
 
@@ -68,7 +68,8 @@ def fetch_variant(chrom, pos, ref, alt, assembly):
         raise ValueError(f"assembly must be hg19 or hg38, not {assembly!r}")
     result = dict.fromkeys(
         ["hgvs", "gene", "classification", "review_status", "explanation", "variation_id", "accession",
-         "somatic_impact", "somatic_impact_review_status", "oncogenicity", "oncogenicity_review_status", *FIELDS]
+         "somatic_impact", "somatic_impact_review_status",
+         "gene_id", "gene_name", "gene_summary", "protein_change", "consequence", "oncogenicity", "oncogenicity_review_status", *FIELDS]
     )
     result.update(assembly=assembly, conflict=False, submissions=[], myvariant_status=None, message="")
     try:
@@ -87,6 +88,10 @@ def fetch_variant(chrom, pos, ref, alt, assembly):
         return {**result, "status": "lookup_failed",
                 "message": f"Lookup failed. {e} This says nothing about the variant."}
     result.update(clinvar or {})
+    if result["gene_id"]:
+        gene = lookup_gene(result["gene_id"])
+        if gene:
+            result.update(gene_name=gene["gene_name"], gene_summary=gene["gene_summary"])
     result["gene"] = result["gene"] or _dig(data, "dbsnp.gene.symbol")
 
     if clinvar or any(result[key] is not None for key in FIELDS):

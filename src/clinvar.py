@@ -3,6 +3,7 @@ import re
 import threading
 import time
 import xml.etree.ElementTree as ET
+from collections import Counter
 
 import requests
 
@@ -88,6 +89,30 @@ def _side(call):
     return None
 
 
+def _conditions(record, *kinds):
+    """Condition names ClinVar lists for these kinds of classification, gathered from its submissions."""
+    names = []
+    for kind in kinds:
+        path = f"ClassifiedRecord/Classifications/{kind}/ConditionList/TraitSet/Trait/Name/ElementValue[@Type='Preferred']"
+        names += [e.text for e in record.findall(path) if e.text not in (None, "not provided", "not specified")]
+    # Those ClinVar lists most often come first, so a short list keeps the main ones.
+    return [name for name, _ in Counter(names).most_common()]
+
+
+def _change(record):
+    """Protein change and consequence on the MANE Select transcript."""
+    for hgvs in record.findall("ClassifiedRecord/SimpleAllele/HGVSlist/HGVS"):
+        coding = hgvs.find("NucleotideExpression")
+        if coding is None or not coding.get("MANESelect"):
+            continue
+        protein = hgvs.find("ProteinExpression")
+        consequence = hgvs.find("MolecularConsequence")
+        change = None if protein is None else protein.get("change")
+        if change:
+            return change, None if consequence is None else consequence.get("Type")
+    return None, None
+
+
 def _parse(record):
     germline = "ClassifiedRecord/Classifications/GermlineClassification/"
     impact = "ClassifiedRecord/Classifications/SomaticClinicalImpact/"
@@ -95,7 +120,15 @@ def _parse(record):
     submissions = []
     for assertion in record.findall("ClassifiedRecord/ClinicalAssertionList/ClinicalAssertion"):
         accession = assertion.find("ClinVarAccession")
+        call = assertion.find("Classification")
+        kind = "germline"
+        if call is not None and call.find("SomaticClinicalImpact") is not None:
+            kind = "somatic"
+        elif call is not None and call.find("OncogenicityClassification") is not None:
+            kind = "oncogenicity"
         submissions.append({
+            "kind": kind,
+            "contributes": assertion.get("ContributesToAggregateClassification") == "true",
             "accession": accession.get("Accession"),
             "submitter": accession.get("SubmitterName"),
             "classification": assertion.findtext("Classification/GermlineClassification"),
@@ -104,7 +137,15 @@ def _parse(record):
     classification = record.findtext(germline + "Description")
     sides = {_side(s["classification"]) for s in submissions}
     genes = record.findall("ClassifiedRecord/SimpleAllele/GeneList/Gene")
+    protein_change, consequence = _change(record)
+    # A record can list neighbouring loci too; the named gene comes before the "LOC" placeholders.
+    main = sorted(genes, key=lambda g: (g.get("Symbol") or "").startswith("LOC"))
     return {
+        "gene_id": main[0].get("GeneID") if main else None,
+        "protein_change": protein_change,
+        "consequence": consequence,
+        "germline_conditions": _conditions(record, "GermlineClassification"),
+        "somatic_conditions": _conditions(record, "SomaticClinicalImpact", "OncogenicityClassification"),
         "variation_id": record.get("VariationID"),
         "accession": record.get("Accession"),
         "gene": ", ".join(g.get("Symbol") for g in genes) or None,
@@ -118,6 +159,16 @@ def _parse(record):
         "conflict": "conflicting" in (classification or "").lower() or {"pathogenic", "other"} <= sides,
         "submissions": submissions,
     }
+
+
+def lookup_gene(gene_id):
+    """Full name and summary from NCBI Gene, or None if it could not be fetched."""
+    try:
+        record = _post("esummary", db="gene", id=gene_id, retmode="json").json()["result"][str(gene_id)]
+        return {"symbol": record.get("name"), "gene_name": record.get("description") or None,
+                "gene_summary": record.get("summary") or None}
+    except (LookupFailed, ValueError, KeyError):
+        return None
 
 
 def lookup_clinvar(chrom, pos, ref, alt, assembly):
