@@ -1,0 +1,29 @@
+category,gene,build,chrom,pos,ref,alt,expected_status,expected_variation_id,expected_classification
+SNV,BRCA1,hg19,17,41246676,A,C,found,5019127,Pathogenic
+SNV,BRCA2,hg38,13,32332886,G,T,found,5042478,Pathogenic
+SNV,CFTR,hg19,7,117176632,A,T,found,5047612,Pathogenic
+SNV,TP53,hg38,17,7674246,G,T,found,4189258,Pathogenic
+deletion,MLH1,hg19,3,37035060,AT,A,found,5043584,Pathogenic
+deletion,MSH2,hg38,2,47475079,TTGTCAGC,T,found,4884295,Pathogenic
+deletion,LDLR,hg19,19,11240294,CAG,C,found,5043241,Pathogenic
+deletion,APC,hg38,5,112835145,AG,A,found,5042277,Pathogenic
+insertion,PTEN,hg19,10,89712010,A,AC,found,5042872,Pathogenic
+insertion,ATM,hg38,11,108253924,G,GTA,found,5042620,Pathogenic
+insertion,PAH,hg19,12,103260431,T,TC,found,5042834,Pathogenic
+insertion,MYH7,hg38,14,23415475,A,ATCT,found,143217,Pathogenic
+benign,BRCA1,hg19,17,41244907,C,G,found,4856533,Benign
+benign,BRCA2,hg38,13,32379321,A,G,found,4867809,Benign
+benign,CFTR,hg19,7,117282653,CA,C,found,4771833,Benign
+benign,TP53,hg38,17,7676216,T,A,found,4865867,Benign
+VUS,MLH1,hg19,3,37042527,T,C,found,5024536,Uncertain significance
+VUS,MSH2,hg38,2,47403397,C,A,found,5040259,Uncertain significance
+VUS,LDLR,hg19,19,11226808,T,C,found,5042760,Uncertain significance
+VUS,APC,hg38,5,112815550,C,A,found,5026209,Uncertain significance
+conflicting,PTEN,hg19,10,89692910,G,T,found,4854628,Conflicting classifications of pathogenicity
+conflicting,ATM,hg38,11,108344048,G,A,found,4914000,Conflicting classifications of pathogenicity
+conflicting,PAH,hg19,12,103260381,A,T,found,3769446,Conflicting classifications of pathogenicity
+conflicting,MYH7,hg38,14,23424130,T,G,found,4857461,Conflicting classifications of pathogenicity
+not in ClinVar,BRCA1,hg19,17,41246676,A,AGTCAGTCAGGTTACA,not_found,,
+not in ClinVar,BRCA2,hg38,13,32332886,G,GGTCAGTCAGGTTACA,not_found,,
+not in ClinVar,CFTR,hg19,7,117176632,A,AGTCAGTCAGGTTACA,not_found,,
+not in ClinVar,TP53,hg38,17,7674246,G,GGTCAGTCAGGTTACA,not_found,,

@@ -169,3 +169,8 @@ def test_position_the_api_rejects_is_unsupported(calls, monkeypatch):
     at = run_app({"GROQ_API_KEY": "k"})
     at.button(key="btn_single").click().run()
     assert any("rejected" in w.value for w in at.warning)
+
+
+def test_app_says_research_use_only(calls):
+    at = run_app()
+    assert any("Research use only" in c.value for c in at.caption)

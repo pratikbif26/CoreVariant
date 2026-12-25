@@ -10,7 +10,7 @@ from src.pdf_exporter import generate_pdf_bytes
 
 # --- 1. PAGE & THEME CONFIGURATION ---
 st.set_page_config(
-    page_title="CoreVariant | AI Genomic Intelligence",
+    page_title="CoreVariant | Variant Evidence Lookup",
     page_icon="⚡",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -173,10 +173,11 @@ with st.sidebar:
 st.markdown('''
 <div class="hero-container">
     <div class="hero-title">CoreVariant</div>
-    <div class="hero-subtitle">Precision genomics at the speed of thought.</div>
+    <div class="hero-subtitle">ClinVar evidence for the variants in your VCF.</div>
 </div>
 ''', unsafe_allow_html=True)
 
+st.caption("Research use only. Not for diagnosis or treatment decisions.")
 st.markdown("<br>", unsafe_allow_html=True)
 
 # Center the file uploader using Streamlit columns
@@ -227,7 +228,7 @@ if uploaded_vcf is not None:
 
         st.divider()
         st.subheader("Detected Loci")
-        st.dataframe(df_variants, use_container_width=True)
+        st.dataframe(df_variants, width="stretch")
         
         tab1, tab2 = st.tabs(["Single Locus Query", "Batch Pipeline"])
         
@@ -236,7 +237,7 @@ if uploaded_vcf is not None:
             st.markdown("#### Analyze Individual Locus")
             selected_variant = st.selectbox("Select variant:", df_variants["LABEL"].tolist())
             
-            if st.button("Synthesize Dossier", type="primary", key="btn_single"):
+            if st.button("Generate Report", type="primary", key="btn_single"):
                 if not (SERVER_KEY or st.session_state["groq_api_key"]):
                     st.error("⚠️ Please authenticate your Groq API Key in the sidebar first.")
                 else:
@@ -256,7 +257,7 @@ if uploaded_vcf is not None:
                             if data["submissions"]:
                                 st.dataframe(
                                     pd.DataFrame(data["submissions"]).fillna("not available"),
-                                    use_container_width=True,
+                                    width="stretch",
                                 )
                         elif data["status"] == "lookup_failed":
                             st.error(data["message"])
@@ -270,7 +271,7 @@ if uploaded_vcf is not None:
                             )
                             
                             st.download_button(
-                                label="📥 Export Clinical Report (PDF)",
+                                label="📥 Export Report (PDF)",
                                 data=pdf_bytes,
                                 file_name=re.sub(r"[^A-Za-z0-9._-]+", "_", f"CoreVariant_{selected_variant}")[:100] + ".pdf",
                                 mime="application/pdf",
@@ -320,7 +321,7 @@ if uploaded_vcf is not None:
                         st.error(message)
                     
                     df_batch = pd.DataFrame(batch_results)
-                    st.dataframe(df_batch, use_container_width=True)
+                    st.dataframe(df_batch, width="stretch")
                     
                     csv_data = df_batch.to_csv(index=False).encode('utf-8')
                     st.download_button(

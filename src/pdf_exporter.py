@@ -1,9 +1,17 @@
 import textwrap
 from fpdf import FPDF
 
+class ReportPDF(FPDF):
+    def footer(self):
+        self.set_y(-12)
+        self.set_font("Helvetica", size=8)
+        self.set_text_color(100, 116, 139)
+        self.cell(0, 8, "Research use only. Not for diagnosis or treatment decisions.", align="C")
+
+
 def generate_pdf_bytes(report_text, variant_id, gene, classification):
     """Converts the LLM report into an executive clinical PDF with header banners and clean sections."""
-    pdf = FPDF()
+    pdf = ReportPDF()
     pdf.add_page()
     
     # 1. Dark Slate Header Banner (Venice Vibe)
@@ -13,7 +21,7 @@ def generate_pdf_bytes(report_text, variant_id, gene, classification):
     pdf.set_text_color(16, 185, 129) # Emerald Green Accent
     pdf.set_font("Helvetica", style="B", size=16)
     pdf.set_xy(10, 8)
-    pdf.cell(0, 10, "COREVARIANT | Clinical Interpretation Dossier", ln=True)
+    pdf.cell(0, 10, "COREVARIANT | Variant Evidence Report", ln=True)
     
     pdf.set_text_color(226, 232, 240) # Slate Light
     pdf.set_font("Helvetica", size=9.5)
