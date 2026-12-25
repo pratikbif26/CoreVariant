@@ -1,10 +1,11 @@
 
+import os
 import streamlit as st
 import pandas as pd
 import time
 from src.vcf_parser import parse_uploaded_vcf
 from src.api_fetcher import fetch_variant_from_api
-from src.llm_generator import generate_acmg_report
+from src.llm_generator import ReportError, generate_acmg_report
 from src.pdf_exporter import generate_pdf_bytes
 
 # --- 1. PAGE & THEME CONFIGURATION ---
@@ -102,6 +103,31 @@ st.markdown("""
 # --- 2. PERSISTENT SESSION STATE ---
 if "groq_api_key" not in st.session_state:
     st.session_state["groq_api_key"] = ""
+if "report_requests" not in st.session_state:
+    st.session_state["report_requests"] = 0
+
+# Protects the Groq quota. A page reload starts a new session.
+MAX_REPORTS_PER_SESSION = 20
+
+
+def server_api_key():
+    """Key from .streamlit/secrets.toml, else the environment, else empty."""
+    try:
+        key = st.secrets.get("GROQ_API_KEY")
+    except FileNotFoundError:  # no secrets file at all
+        key = None
+    return (key or os.getenv("GROQ_API_KEY") or "").strip()
+
+
+SERVER_KEY = server_api_key()
+
+
+def request_report(variant_id, retrieved_data):
+    """One LLM report, counted against the session limit."""
+    if st.session_state["report_requests"] >= MAX_REPORTS_PER_SESSION:
+        raise ReportError(f"Session limit of {MAX_REPORTS_PER_SESSION} report requests reached.")
+    st.session_state["report_requests"] += 1
+    return generate_acmg_report(variant_id, retrieved_data, SERVER_KEY or st.session_state["groq_api_key"])
 
 # --- 3. SIDEBAR AUTH & CONFIGURATION ---
 with st.sidebar:
@@ -110,8 +136,10 @@ with st.sidebar:
     
     st.subheader("Authentication")
     
+    if SERVER_KEY:
+        st.markdown('<div class="auth-badge">🟢 Engine Authenticated & Ready</div>', unsafe_allow_html=True)
     # Check if API key is already saved in session memory
-    if st.session_state["groq_api_key"]:
+    elif st.session_state["groq_api_key"]:
         st.markdown(
             '<div class="auth-badge">🟢 Engine Authenticated & Ready</div>', 
             unsafe_allow_html=True
@@ -120,7 +148,7 @@ with st.sidebar:
             st.session_state["groq_api_key"] = ""
             st.rerun()
     else:
-        input_key = st.text_input("Enter Groq API Key", type="password", help="Requires a valid Groq API key for Llama 3.1 inference.")
+        input_key = st.text_input("Enter Groq API Key", type="password", help="Requires a valid Groq API key for LLM inference.")
         if st.button("Authenticate Engine", type="primary"):
             if input_key:
                 st.session_state["groq_api_key"] = input_key.strip()
@@ -132,7 +160,7 @@ with st.sidebar:
         st.markdown("[Get a free Groq Key](https://console.groq.com/keys)")
 
     st.markdown("---")
-    st.caption("CoreVariant v2.0 | Architecture: MyVariant.info + Llama 3.1")
+    st.caption("CoreVariant v2.0 | Architecture: MyVariant.info + Groq")
 
 # --- 4. MAIN DASHBOARD UI (ANIMATED HERO) ---
 st.markdown('''
@@ -169,7 +197,7 @@ if uploaded_vcf is not None:
             selected_variant = st.selectbox("Select variant ID:", variant_ids)
             
             if st.button("Synthesize Dossier", type="primary", key="btn_single"):
-                if not st.session_state["groq_api_key"]:
+                if not (SERVER_KEY or st.session_state["groq_api_key"]):
                     st.error("⚠️ Please authenticate your Groq API Key in the sidebar first.")
                 else:
                     with st.spinner(f"Retrieving global database evidence for {selected_variant}..."):
@@ -178,9 +206,16 @@ if uploaded_vcf is not None:
                             selected_row['CHROM'], selected_row['POS'], selected_row['REF'], selected_row['ALT']
                         )
                         
+                        llm_report = None
                         if retrieved_data:
-                            llm_report = generate_acmg_report(selected_variant, retrieved_data, st.session_state["groq_api_key"])
-                            
+                            try:
+                                llm_report = request_report(selected_variant, retrieved_data)
+                            except ReportError as e:
+                                st.error(str(e))
+                        else:
+                            st.warning(f"⚠️ No documented clinical consensus found in global databases for {selected_variant}.")
+
+                        if llm_report:
                             st.markdown("---")
                             st.subheader("📄 Clinical Interpretation Dossier")
                             with st.container(border=True):
@@ -197,8 +232,6 @@ if uploaded_vcf is not None:
                                 mime="application/pdf",
                                 type="primary"
                             )
-                        else:
-                            st.warning(f"⚠️ No documented clinical consensus found in global databases for {selected_variant}.")
 
         # --- TAB 2: BATCH PIPELINE ---
         with tab2:
@@ -206,13 +239,14 @@ if uploaded_vcf is not None:
             st.markdown("Automatically query global databases and generate structured summaries for all detected loci.")
             
             if st.button("Run Batch Pipeline", type="primary", key="btn_batch"):
-                if not st.session_state["groq_api_key"]:
+                if not (SERVER_KEY or st.session_state["groq_api_key"]):
                     st.error("⚠️ Please authenticate your Groq API Key in the sidebar first.")
                 else:
                     progress_bar = st.progress(0)
                     status_text = st.empty()
                     
                     batch_results = []
+                    report_errors = set()
                     total_variants = len(df_variants)
                     
                     for i, row in df_variants.iterrows():
@@ -222,7 +256,11 @@ if uploaded_vcf is not None:
                         retrieved_data = fetch_variant_from_api(row['CHROM'], row['POS'], row['REF'], row['ALT'])
                         
                         if retrieved_data:
-                            llm_report = generate_acmg_report(variant_id, retrieved_data, st.session_state["groq_api_key"])
+                            try:
+                                llm_report = request_report(variant_id, retrieved_data)
+                            except ReportError as e:
+                                llm_report = "not available (report failed)"
+                                report_errors.add(str(e))
                             gene = retrieved_data["metadata"]["gene"]
                             classification = retrieved_data["metadata"]["classification"]
                         else:
@@ -241,6 +279,8 @@ if uploaded_vcf is not None:
                         progress_bar.progress((i + 1) / total_variants)
                         
                     status_text.text("✅ CoreVariant Batch Execution Complete!")
+                    for message in report_errors:
+                        st.error(message)
                     
                     df_batch = pd.DataFrame(batch_results)
                     st.dataframe(df_batch, use_container_width=True)

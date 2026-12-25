@@ -1,9 +1,16 @@
+import os
+
 from groq import Groq
 
+
+class ReportError(Exception):
+    """A report could not be generated. The message is safe to show to the user."""
+
+
 def generate_acmg_report(variant_id, retrieved_data, api_key):
-    """Synthesizes deep genomic context into an exhaustive ACMG dossier using Llama 3.1."""
+    """Synthesizes deep genomic context into an exhaustive ACMG dossier using the Groq model."""
     if not api_key:
-        return "⚠️ Error: Groq API key is missing. Please authenticate in the sidebar."
+        raise ReportError("Groq API key is missing. Please authenticate in the sidebar.")
         
     try:
         client = Groq(api_key=api_key)
@@ -42,11 +49,16 @@ def generate_acmg_report(variant_id, retrieved_data, api_key):
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt}
             ],
-            model="llama-3.1-8b-instant",
+            model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
             temperature=0.1
         )
         
-        return chat_completion.choices[0].message.content
+        report = chat_completion.choices[0].message.content
         
     except Exception as e:
-        return f"❌ Error communicating with CoreVariant LLM API: {str(e)}"
+        # Never let the key reach the screen through an error message.
+        raise ReportError(f"Groq request failed: {str(e).replace(api_key, '[key]')}") from e
+
+    if not report:
+        raise ReportError("Groq returned an empty report.")
+    return report
