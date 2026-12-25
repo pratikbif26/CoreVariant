@@ -1,0 +1,19 @@
+{
+ "args": [
+  "1",
+  100,
+  "A",
+  "G",
+  "hg19"
+ ],
+ "responses": {
+  "https://myvariant.info/v1/variant/chr1:g.100A>G hg19": [
+   404,
+   "{\"code\":404,\"success\":false,\"error\":\"Not Found.\"}"
+  ],
+  "esearch.fcgi 1[chr] AND 100:151[chrpos37]": [
+   200,
+   "{\"esearchresult\": {\"count\": \"0\", \"idlist\": []}}"
+  ]
+ }
+}

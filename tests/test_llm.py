@@ -2,7 +2,7 @@ import pytest
 
 from src import llm_generator
 
-DATA = {"metadata": {"gene": "BRAF", "classification": "Pathogenic"}, "evidence": "e"}
+DATA = {"gene": "BRAF", "classification": "Pathogenic", "cadd_phred": None, "submissions": [{"submitter": "lab-x"}]}
 
 
 class FakeGroq:
@@ -14,6 +14,7 @@ class FakeGroq:
 
     def create(self, **kwargs):
         FakeGroq.model = kwargs["model"]
+        FakeGroq.prompt = kwargs["messages"][-1]["content"]
         message = type("M", (), {"content": "report"})
         return type("R", (), {"choices": [type("C", (), {"message": message})]})
 
@@ -46,3 +47,10 @@ def test_failures_raise_without_leaking_the_key(monkeypatch, client, key):
     with pytest.raises(llm_generator.ReportError) as error:
         llm_generator.generate_acmg_report("v", DATA, key)
     assert "secret-key" not in str(error.value)
+
+
+def test_prompt_marks_missing_values_and_leaves_out_submissions(monkeypatch):
+    monkeypatch.setattr(llm_generator, "Groq", FakeGroq)
+    llm_generator.generate_acmg_report("v", DATA, "key")
+    assert "cadd_phred: not available" in FakeGroq.prompt
+    assert "lab-x" not in FakeGroq.prompt

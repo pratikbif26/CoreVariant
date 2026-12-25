@@ -23,12 +23,16 @@ def generate_acmg_report(variant_id, retrieved_data, api_key):
             "Maintain an authoritative, concise medical genetics tone."
         )
         
+        # Every submission would blow the token budget; the aggregate call is enough here.
+        facts = "\n".join(
+            f"- {name}: {'not available' if value is None else value}"
+            for name, value in retrieved_data.items() if name != "submissions"
+        )
+        
         user_prompt = (
             f"### TARGET VARIANT METADATA\n"
             f"- Variant HGVS ID: {variant_id}\n"
-            f"- Locus / Gene: {retrieved_data['metadata']['gene']}\n"
-            f"- Database Consensus Class: {retrieved_data['metadata']['classification']}\n"
-            f"- Live Retrieved Evidence:\n{retrieved_data['evidence']}\n\n"
+            f"- Live Retrieved Evidence:\n{facts}\n\n"
             f"### REQUIRED STRUCTURE\n"
             f"Format your response in crisp Markdown using these exact headers:\n\n"
             f"## 1. Executive Summary & ACMG Criteria\n"

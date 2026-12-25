@@ -1,10 +1,11 @@
 
 import os
+import re
 import streamlit as st
 import pandas as pd
 import time
-from src.vcf_parser import parse_uploaded_vcf
-from src.api_fetcher import fetch_variant_from_api
+from src.vcf_parser import detect_build, parse_uploaded_vcf
+from src.api_fetcher import fetch_variant
 from src.llm_generator import ReportError, generate_acmg_report
 from src.pdf_exporter import generate_pdf_bytes
 
@@ -160,6 +161,12 @@ with st.sidebar:
         st.markdown("[Get a free Groq Key](https://console.groq.com/keys)")
 
     st.markdown("---")
+    assembly = st.selectbox(
+        "Genome build", ["hg19", "hg38"], key="assembly",
+        help="Must match your VCF. hg19 is GRCh37, hg38 is GRCh38."
+    )
+
+    st.markdown("---")
     st.caption("CoreVariant v2.0 | Architecture: MyVariant.info + Groq")
 
 # --- 4. MAIN DASHBOARD UI (ANIMATED HERO) ---
@@ -180,10 +187,29 @@ with col2:
 st.markdown("<br>", unsafe_allow_html=True)
 
 # --- 5. DATA PIPELINE UI ---
+def lookup(row):
+    return fetch_variant(row["CHROM"], row["POS"], row["REF"], row["ALT"], assembly)
+
+
+def show_evidence(data):
+    st.markdown(f"**ClinVar classification:** {data['classification'] or 'not available'}")
+    st.markdown(f"**Review status:** {data['review_status'] or 'not available'}")
+    if data["message"]:
+        st.info(data["message"])
+    if data["conflict"]:
+        st.warning("ClinVar submissions disagree. Check each one below.")
+    if data["submissions"]:
+        st.dataframe(pd.DataFrame(data["submissions"]).fillna("not available"), use_container_width=True)
+
+
 if uploaded_vcf is not None:
     df_variants = parse_uploaded_vcf(uploaded_vcf)
     
     if not df_variants.empty:
+        header_build = detect_build(uploaded_vcf.getvalue().decode("utf-8"))
+        if header_build and header_build != assembly:
+            st.warning(f"This VCF header says {header_build}, but {assembly} is selected in the sidebar.")
+
         st.divider()
         st.subheader("Detected Loci")
         st.dataframe(df_variants, use_container_width=True)
@@ -193,27 +219,25 @@ if uploaded_vcf is not None:
         # --- TAB 1: SINGLE QUERY ---
         with tab1:
             st.markdown("#### Analyze Individual Locus")
-            variant_ids = df_variants['ID'].tolist()
-            selected_variant = st.selectbox("Select variant ID:", variant_ids)
+            selected_variant = st.selectbox("Select variant:", df_variants["LABEL"].tolist())
             
             if st.button("Synthesize Dossier", type="primary", key="btn_single"):
                 if not (SERVER_KEY or st.session_state["groq_api_key"]):
                     st.error("⚠️ Please authenticate your Groq API Key in the sidebar first.")
                 else:
                     with st.spinner(f"Retrieving global database evidence for {selected_variant}..."):
-                        selected_row = df_variants[df_variants['ID'] == selected_variant].iloc[0]
-                        retrieved_data = fetch_variant_from_api(
-                            selected_row['CHROM'], selected_row['POS'], selected_row['REF'], selected_row['ALT']
-                        )
-                        
+                        data = lookup(df_variants[df_variants["LABEL"] == selected_variant].iloc[0])
                         llm_report = None
-                        if retrieved_data:
+                        if data["status"] == "found":
+                            show_evidence(data)
                             try:
-                                llm_report = request_report(selected_variant, retrieved_data)
+                                llm_report = request_report(selected_variant, data)
                             except ReportError as e:
                                 st.error(str(e))
+                        elif data["status"] == "lookup_failed":
+                            st.error(data["message"])
                         else:
-                            st.warning(f"⚠️ No documented clinical consensus found in global databases for {selected_variant}.")
+                            st.warning(data["message"])
 
                         if llm_report:
                             st.markdown("---")
@@ -221,14 +245,15 @@ if uploaded_vcf is not None:
                             with st.container(border=True):
                                 st.markdown(llm_report)
                                 
-                            gene = retrieved_data["metadata"]["gene"]
-                            classification = retrieved_data["metadata"]["classification"]
-                            pdf_bytes = generate_pdf_bytes(llm_report, selected_variant, gene, classification)
+                            gene = data["gene"] or "not available"
+                            pdf_bytes = generate_pdf_bytes(
+                                llm_report, selected_variant, gene, data["classification"] or "not available"
+                            )
                             
                             st.download_button(
                                 label="📥 Export Clinical Report (PDF)",
                                 data=pdf_bytes,
-                                file_name=f"CoreVariant_{gene}_{selected_variant}.pdf",
+                                file_name=re.sub(r"[^A-Za-z0-9._-]+", "_", f"CoreVariant_{selected_variant}")[:100] + ".pdf",
                                 mime="application/pdf",
                                 type="primary"
                             )
@@ -250,32 +275,24 @@ if uploaded_vcf is not None:
                     total_variants = len(df_variants)
                     
                     for i, row in df_variants.iterrows():
-                        variant_id = row['ID']
-                        status_text.text(f"Analyzing {variant_id} ({i+1}/{total_variants})...")
-                        
-                        retrieved_data = fetch_variant_from_api(row['CHROM'], row['POS'], row['REF'], row['ALT'])
-                        
-                        if retrieved_data:
+                        status_text.text(f"Analyzing {row['LABEL']} ({i+1}/{total_variants})...")
+                        data = lookup(row)
+                        summary = data["message"]
+                        if data["status"] == "found":
                             try:
-                                llm_report = request_report(variant_id, retrieved_data)
+                                summary = request_report(row["LABEL"], data)
                             except ReportError as e:
-                                llm_report = "not available (report failed)"
+                                summary = "not available (report failed)"
                                 report_errors.add(str(e))
-                            gene = retrieved_data["metadata"]["gene"]
-                            classification = retrieved_data["metadata"]["classification"]
-                        else:
-                            llm_report = "Variant of Uncertain Significance (VUS). No global database hits."
-                            gene = "Unknown"
-                            classification = "VUS"
                             
                         batch_results.append({
-                            "Variant ID": variant_id,
-                            "Gene": gene,
-                            "Classification": classification,
-                            "ACMG Summary": llm_report
+                            "Variant": row["LABEL"],
+                            "Status": data["status"].replace("_", " "),
+                            "Gene": data["gene"] or "not available",
+                            "Classification": data["classification"] or "not available",
+                            "Review status": data["review_status"] or "not available",
+                            "ACMG Summary": summary
                         })
-                        
-                        time.sleep(0.5)
                         progress_bar.progress((i + 1) / total_variants)
                         
                     status_text.text("✅ CoreVariant Batch Execution Complete!")

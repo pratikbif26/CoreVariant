@@ -18,7 +18,8 @@ def generate_pdf_bytes(report_text, variant_id, gene, classification):
     pdf.set_text_color(226, 232, 240) # Slate Light
     pdf.set_font("Helvetica", size=9.5)
     pdf.set_xy(10, 18)
-    pdf.cell(0, 8, f"Variant: {variant_id}  |  Gene Locus: {gene}  |  ACMG Status: {classification}", ln=True)
+    banner = f"Variant: {variant_id}  |  Gene Locus: {gene}  |  ClinVar: {classification}"
+    pdf.cell(0, 8, banner.encode("latin-1", "replace").decode("latin-1"), ln=True)
     
     # Reset Text Colors for Body
     pdf.set_text_color(30, 41, 59)

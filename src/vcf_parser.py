@@ -1,34 +1,44 @@
 import pandas as pd
-import io
+
+BUILD_MARKS = {
+    "hg38": ("grch38", "hg38", "248956422"),
+    "hg19": ("grch37", "hg19", "b37", "_v37", "249250621"),
+}
+
+
+def detect_build(text):
+    """"hg19" or "hg38" if the ##reference or ##contig header lines say so, else None."""
+    header = " ".join(line for line in text.splitlines() if line.startswith(("##reference", "##contig"))).lower()
+    found = [build for build, marks in BUILD_MARKS.items() if any(mark in header for mark in marks)]
+    return found[0] if len(found) == 1 else None
+
 
 def parse_uploaded_vcf(uploaded_file):
     """
-    Parses a VCF BytesIO object from Streamlit and returns a Pandas DataFrame.
-    Filters out header lines and extracts standard variant columns.
+    Parses a VCF BytesIO object from Streamlit and returns a Pandas DataFrame,
+    one row per ALT allele. LABEL is unique per row. Empty frame if unreadable.
     """
-    # Read the uploaded file and decode the bytes to strings
-    vcf_text = uploaded_file.getvalue().decode("utf-8")
-    
-    # Extract only the data lines, ignoring the ## meta-information headers
-    data_lines = [line for line in vcf_text.split('\n') if line and not line.startswith('##')]
-    
-    if not data_lines:
-        return pd.DataFrame() # Return empty if file is invalid
-        
-    # The first valid line should be the column headers (starting with #CHROM)
-    header = data_lines[0].replace('#', '').split('\t')
-    
-    # Parse the remaining variant lines
+    try:
+        vcf_text = uploaded_file.getvalue().decode("utf-8")
+    except UnicodeDecodeError:
+        return pd.DataFrame()
+
     variants = []
-    for line in data_lines[1:]:
-        columns = line.split('\t')
-        if len(columns) >= 5:
-            variants.append({
-                "CHROM": columns[0],
-                "POS": columns[1],
-                "ID": columns[2] if columns[2] != '.' else f"{columns[0]}:{columns[1]}",
-                "REF": columns[3],
-                "ALT": columns[4]
-            })
-            
+    seen = {}
+    for line in vcf_text.splitlines():
+        columns = line.split("\t")
+        if line.startswith("#") or len(columns) < 5:
+            continue
+        chrom, pos, variant_id, ref, alts = (column.strip() for column in columns[:5])
+        if variant_id == ".":
+            variant_id = f"{chrom}:{pos}"
+        for alt in alts.split(","):
+            label = f"{variant_id} {ref}>{alt}"
+            seen[label] = seen.get(label, 0) + 1
+            if seen[label] > 1:
+                label += f" #{seen[label]}"
+            variants.append(
+                {"CHROM": chrom, "POS": pos, "ID": variant_id, "REF": ref, "ALT": alt, "LABEL": label}
+            )
+
     return pd.DataFrame(variants)

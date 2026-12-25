@@ -8,7 +8,11 @@ from streamlit.testing.v1 import AppTest
 from src import api_fetcher, llm_generator
 
 VCF = "#CHROM\tPOS\tID\tREF\tALT\n" + "".join(f"1\t{i}\tv{i}\tA\tG\n" for i in range(1, 4))
-HIT = {"metadata": {"gene": "G", "classification": "Pathogenic"}, "evidence": "e"}
+HIT = {
+    "status": "found", "message": "", "gene": "G", "classification": "Pathogenic",
+    "review_status": "reviewed by expert panel", "conflict": False,
+    "submissions": [{"accession": "SCV1", "submitter": "lab", "classification": None, "review_status": None}],
+}
 
 
 @pytest.fixture
@@ -17,7 +21,7 @@ def calls(monkeypatch):
     made = []
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.setattr(streamlit, "file_uploader", lambda *a, **k: io.BytesIO(VCF.encode()))
-    monkeypatch.setattr(api_fetcher, "fetch_variant_from_api", lambda *a: HIT)
+    monkeypatch.setattr(api_fetcher, "fetch_variant", lambda *a: HIT)
     monkeypatch.setattr(llm_generator, "generate_acmg_report", lambda v, d, key: made.append(key) or "report")
     return made
 
@@ -80,3 +84,44 @@ def test_session_limit_applies_inside_a_batch(calls):
     summaries = at.dataframe[-1].value["ACMG Summary"].tolist()
     assert summaries[0] == "report"
     assert all(s.startswith("not available") for s in summaries[1:])
+
+
+@pytest.mark.parametrize("status", ["not_found", "lookup_failed", "unsupported"])
+def test_only_found_variants_reach_the_llm(calls, monkeypatch, status):
+    miss = {**HIT, "status": status, "classification": None, "gene": None, "message": f"reason: {status}"}
+    monkeypatch.setattr(api_fetcher, "fetch_variant", lambda *a: miss)
+    at = run_app({"GROQ_API_KEY": "k"})
+    at.button(key="btn_single").click().run()
+    shown = [m.value for m in [*at.error, *at.warning]]
+    assert any(status in message for message in shown)
+    at.button(key="btn_batch").click().run()
+    table = at.dataframe[-1].value
+    assert table["Status"].tolist() == [status.replace("_", " ")] * 3
+    assert table["Classification"].tolist() == ["not available"] * 3
+    assert calls == []
+
+
+def test_conflict_is_warned(calls, monkeypatch):
+    monkeypatch.setattr(api_fetcher, "fetch_variant", lambda *a: {**HIT, "conflict": True})
+    at = run_app({"GROQ_API_KEY": "k"})
+    at.button(key="btn_single").click().run()
+    assert any("disagree" in w.value for w in at.warning)
+
+
+def test_selected_build_is_used_and_header_mismatch_warned(calls, monkeypatch):
+    used = []
+    monkeypatch.setattr(api_fetcher, "fetch_variant", lambda *a: used.append(a[-1]) or HIT)
+    vcf = "##reference=GRCh38\n" + VCF
+    monkeypatch.setattr(streamlit, "file_uploader", lambda *a, **k: io.BytesIO(vcf.encode()))
+    at = run_app({"GROQ_API_KEY": "k"})
+    assert any("hg38" in w.value for w in at.warning)
+    at.selectbox(key="assembly").select("hg38").run()
+    assert not at.warning
+    at.button(key="btn_single").click().run()
+    assert used == ["hg38"]
+
+
+def test_pdf_header_survives_non_latin_ids():
+    from src.pdf_exporter import generate_pdf_bytes
+
+    assert generate_pdf_bytes("text", "rs\u03b2", "G", "Pathogenic").startswith(b"%PDF")
