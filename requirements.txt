@@ -1,5 +1,5 @@
-streamlit>=1.30.0
-pandas>=2.0.0
-requests>=2.31.0
-groq>=0.4.0
-fpdf2>=2.7.7
+requests==2.34.2
+groq==1.7.0
+fpdf2==2.9.0
+fastapi==0.168.4
+uvicorn==0.58.0

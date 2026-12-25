@@ -1,0 +1,11 @@
+.git/
+.venv/
+.claude/
+.impeccable/
+.streamlit/
+.env
+PLAN.md*
+REDESIGN_CHECKLIST.md
+skills-lock.json
+**/__pycache__/
+.pytest_cache/

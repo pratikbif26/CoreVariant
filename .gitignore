@@ -26,9 +26,6 @@ MANIFEST
 # Streamlit
 .streamlit/
 
-# Docker
-.dockerignore
-
 # OS generated files
 .DS_Store
 .DS_Store?
@@ -37,3 +34,15 @@ MANIFEST
 .Trashes
 ehthumbs.db
 Thumbs.db
+
+# Local virtual environment
+.venv/
+
+.env
+
+# Working notes and installed AI-tool skills
+PLAN.md*
+REDESIGN_CHECKLIST.md
+.claude/
+.impeccable/
+skills-lock.json

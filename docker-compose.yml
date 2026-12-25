@@ -1,0 +1,11 @@
+services:
+  app:
+    build: .
+    image: corevariant
+    environment:
+      # Both are optional and are read from your shell or a .env file, never built into the image.
+      - GROQ_MODEL
+      - GROQ_API_KEY
+      - DAILY_REPORT_LIMIT
+    ports:
+      - "127.0.0.1:${PORT:-8000}:8000"

@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: corevariant
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: GROQ_API_KEY
+        sync: false # typed into Render's dashboard, never stored here
+      - key: DAILY_REPORT_LIMIT
+        value: "100"
