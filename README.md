@@ -1,14 +1,31 @@
-# CoreVariant
+<p align="center"><img src="docs/img/banner.png" alt="CoreVariant: from variant to evidence" width="100%"></p>
 
-Upload a VCF and see what public databases say about each variant.
+<h1 align="center">🧬 CoreVariant</h1>
+<p align="center"><b>Upload a VCF and see what public databases say about each variant.</b></p>
 
-> **Research use only.** Not for diagnosis, treatment or any clinical decision.
+<p align="center">
+  <a href="https://corevariant.onrender.com/"><img alt="Live demo" src="https://img.shields.io/badge/live%20demo-corevariant.onrender.com-2fe6ff"></a>
+  <a href="https://github.com/pratikbif26/CoreVariant/actions/workflows/test.yml"><img alt="tests" src="https://github.com/pratikbif26/CoreVariant/actions/workflows/test.yml/badge.svg"></a>
+  <img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white">
+  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white">
+  <img alt="Three.js" src="https://img.shields.io/badge/Three.js-3D-000000?logo=threedotjs&logoColor=white">
+  <img alt="Docker" src="https://img.shields.io/badge/run%20with-Docker-2496ED?logo=docker&logoColor=white">
+  <img alt="Research use only" src="https://img.shields.io/badge/status-research%20use%20only-orange">
+</p>
 
-**Live demo:** _link coming soon_
+<p align="center">
+  <a href="https://corevariant.onrender.com/"><b>▶ Open the live demo</b></a><br>
+  <sub>Free hosting: the first visit after a quiet spell can take a while to wake.</sub>
+</p>
+
+> [!IMPORTANT]
+> **Research use only.** Not for diagnosis, treatment or any clinical decision. Do not upload identifiable patient data.
 
 ![CoreVariant results for the sample data: chromosomes, the evidence for one variant and the variant list](docs/screenshot.png)
 
-## What it does
+---
+
+## ✨ What it does
 
 - Looks up each variant in **ClinVar** and shows the germline classification, review status and every submission, with a warning when submissions disagree.
 - Shows ClinVar's **somatic** (tumour) clinical impact and oncogenicity separately from germline.
@@ -21,28 +38,41 @@ Upload a VCF and see what public databases say about each variant.
 
 Each variant ends as **found**, **not found**, **lookup failed** or **unsupported**. A failed or empty lookup is never turned into a classification.
 
-## Lookup accuracy
+## 📈 Lookup accuracy
 
 In a test of 28 variants chosen before running it, **28 of 28** gave the expected result: the right ClinVar record and classification, or "not found" for made-up variants. See [the full table and its limits](docs/validation.md).
 
+| SNV | Deletion | Insertion | Benign | VUS | Conflicting | Not in ClinVar |
+|---|---|---|---|---|---|---|
+| 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 |
+
 This is **lookup accuracy**, not clinical or diagnostic accuracy. It shows the app finds the right ClinVar record, not that the record is right.
 
-## Tech stack
+## 🛠 Tech stack
 
-- **Server:** Python 3.12, FastAPI, Uvicorn, requests, fpdf2 (PDF), Groq client
-- **Page:** plain HTML, CSS and JavaScript with no build step; Three.js for the 3D scene (kept in the repo, no CDN)
-- **Tests:** pytest, with Playwright for the page; run by GitHub Actions
-- **Run:** one Docker image; `render.yaml` for Render
+| Part | Tools |
+|---|---|
+| Server | Python 3.12, FastAPI, Uvicorn, requests, fpdf2 (PDF), Groq client |
+| Page | Plain HTML, CSS and JavaScript with no build step; Three.js for the 3D scene (kept in the repo, no CDN) |
+| Tests | pytest, with Playwright for the page; run by GitHub Actions |
+| Run | One Docker image; `render.yaml` for Render |
 
-## How it works
+## 🔀 How it works
 
+```mermaid
+flowchart LR
+    A[VCF] --> B[Web page<br/>web/]
+    B --> C[FastAPI<br/>api/main.py]
+    C --> D[NCBI ClinVar<br/>classification]
+    C --> E[MyVariant.info<br/>frequency, scores]
+    C --> F[NCBI Gene<br/>name, summary]
+    D --> G[Facts written by code]
+    E --> G
+    F --> G
+    G -. on request .-> H[Groq<br/>summary, checked in code]
 ```
-VCF -> web page (web/) -> FastAPI (api/main.py) -> NCBI ClinVar      classification
-                                                -> MyVariant.info    frequency, scores
-                                                -> Groq              summary of the fields
-```
 
-## Run it
+## 🚀 Run it
 
 Get a [Groq API key](https://console.groq.com/keys). Set the `GROQ_API_KEY` environment variable (with Docker, a line in a `.env` file also works), or, if none is set, type a key on the page. A key set on the server is used by everyone who can open the page, within the limits below.
 
@@ -67,11 +97,11 @@ Run the tests with `.venv/bin/pytest`. They use saved responses and need no netw
 
 **On Render** (free plan): create a Blueprint from this repository (`render.yaml`) and enter `GROQ_API_KEY` when asked. `DAILY_REPORT_LIMIT` (default 100) caps AI summaries for the whole site.
 
-## Your data
+## 🔒 Your data
 
 Each variant's position and alleles are sent to **NCBI** and **MyVariant.info**. The fetched fields, plus the variant's ID from your VCF, are sent to **Groq**. The app does not save uploads to disk. If you use a hosted copy, your file is sent to that server. Do not upload identifiable patient data.
 
-## Limits
+## ⚠️ Limits
 
 - **The AI summary can be wrong.** It is withheld if it contains a classification, number or ID that is not in the fields, but it can still misquote wording. Trust the fields above it.
 - **Indels should be left-aligned** (`bcftools norm`). Other alignments may not be found, and repeats longer than 50 bases can be missed.
@@ -86,7 +116,7 @@ Each variant's position and alleles are sent to **NCBI** and **MyVariant.info**.
 - Tested in Chromium on a desktop, including a phone-sized window. Not tested on a real phone, Safari or Firefox.
 - The AI summary has no measured accuracy; only the lookup does.
 
-## Credits
+## 🙏 Credits
 - 3D model: nucleosome structure [PDB 1KX5](https://www.rcsb.org/structure/1KX5) (Davey et al., 2002), turned into a mesh by `scripts/build_nucleosome.py`. The highlighted base pair is an illustration, not a real variant.
 - [Three.js](https://threejs.org) (MIT, licence in `web/vendor/three`).
 - Gloock and Tenor Sans fonts (SIL Open Font License).
